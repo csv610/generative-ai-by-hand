@@ -1,0 +1,205 @@
+\chapter{Likelihood, Cross-Entropy, and Language Modeling}
+
+\subsection*{Prerequisite Box}
+Before reading this chapter, you should be comfortable with:
+\begin{itemize}
+    \item Probability foundations (Chapter 3).
+    \item Properties of logarithms (e.g. $\log(ab) = \log a + \log b$).
+\end{itemize}
+
+\section*{System Landscape: How Likelihood Maps to Text Generation}
+Every generative AI system relies on probability estimation to predict the next word. The probability estimation landscape follows a systematic flow:
+\begin{enumerate}
+    \item The model takes past tokens $x_{<t}$, feeds them through its network layers, and projects them to a logit vector $z \in \mathbb{R}^V$.
+    \item Softmax normalizes these logits into a next-token probability distribution $P(x_t \mid x_{<t})$.
+    \item The training loss (Cross-Entropy) penalizes deviation from the target token $x_t$, while the inference engine samples from the distribution to write the next word.
+\end{enumerate}
+
+\subsection*{Architectural Curiosities \& Design "Why"}
+\begin{itemize}
+    \item \textbf{Why use Natural Logs ($\ln$) instead of Base-10 or Base-2 Logs in Cross-Entropy?}
+    In information theory, using base-2 logs measures information in "bits," while natural logs (base $e$) measure information in "nats." Deep learning frameworks (like PyTorch and TensorFlow) use natural logarithms because their derivative is mathematically clean: $\frac{d}{dx} \ln(x) = \frac{1}{x}$. Using base-2 would introduce an extra scaling constant $\ln(2)$ in every gradient computation, increasing computational overhead.
+    \item \textbf{Why is Perplexity the exponential of Cross-Entropy Loss ($e^L$)?}
+    Perplexity represents the equivalent branching factor of the model. If a model has a cross-entropy loss of $L = \ln(K)$, its perplexity is $e^{\ln(K)} = K$. This means the model is as uncertain as making a uniform random choice among $K$ possible tokens. This converts abstract loss units (nats) into a tangible, human-interpretable metric (e.g. "our model is as confused as choosing from 8 words").
+\end{itemize}
+
+\subsection*{Black Box Pathology: The Loss Ceiling}
+When training a language model, if the training loss drops but validation loss flatlines or begins to rise, the model has entered **Overfitting**. By memorizing the exact token combinations of the training set rather than learning generalized grammar rules, the model predicts training sequences with near-perfect confidence ($P(x_t) \approx 1.0$) but assigns tiny probabilities ($P(x_t) < 10^{-5}$) to valid validation sequences, causing the validation log-likelihood to plummet to negative infinity and perplexity to explode.
+
+\subsection*{System Assembly Step: From Math to Code}
+The math of autoregressive sequence likelihood is the exact function evaluated in training loops:
+\begin{itemize}
+    \item The factorization and log-sum correspond to PyTorch's loss computation: \texttt{loss = F.cross\_entropy(logits.view(-1, logits.size(-1)), targets.view(-1))} in nanoGPT's training step.
+    \item Calculating validation perplexity corresponds to running validation loops: \texttt{ppl = torch.exp(val\_loss)} to report the model's branching factor.
+\end{itemize}
+
+\section{5.1: Joint Probability of a Sequence}
+A document or sentence is a sequence of discrete tokens $x_1, x_2, \dots, x_T$. The probability of this sequence is represented by the joint probability distribution over all tokens: $P(x_1, x_2, \dots, x_T)$. Directly modeling this joint distribution is computationally impossible because a sequence of length $T$ drawn from a vocabulary $V$ has $V^T$ possible combinations (e.g., $32000^{100}$ is larger than the number of atoms in the universe). We need a factorization.
+
+\section{5.2: Autoregressive Factorization}
+By applying the probability chain rule, we decompose the joint probability of the sequence into a product of conditional probabilities:
+\begin{equation}
+P(x_1, x_2, \dots, x_T) = P(x_1) P(x_2 \mid x_1) P(x_3 \mid x_1, x_2) \dots P(x_T \mid x_{<T}) = \prod_{t=1}^{T} P(x_t \mid x_{<t})
+\end{equation}
+This factorization is exact. It shows that modeling a sequence is mathematically equivalent to predicting one token at a time, conditioning each prediction on the sequence of tokens generated so far. This is the definition of **autoregressive generation**.
+
+\section{5.3: Log-Likelihood of a Sequence}
+In Maximum Likelihood Estimation (MLE), we want to adjust the model parameters $\theta$ to maximize the probability of our training data. For a sequence, this means maximizing the product $\prod_{t=1}^T P(x_t \mid x_{<t}; \theta)$. In practice, we maximize the **log-likelihood**:
+\begin{equation}
+\log P(x_1, \dots, x_T \mid \theta) = \log \prod_{t=1}^T P(x_t \mid x_{<t}; \theta) = \sum_{t=1}^{T} \log P(x_t \mid x_{<t}; \theta)
+\end{equation}
+We take the logarithm for two crucial reasons:
+\begin{itemize}
+    \item \textbf{Numerical Stability:} Individual probabilities $P(x_t \mid x_{<t})$ are numbers in $[0, 1]$. Multiplying thousands of small decimals causes \textbf{floating-point underflow} (the product quickly rounds to absolute zero). Summing logs avoids underflow.
+    \item \textbf{Mathematical Simplification:} The derivative of a sum is the sum of derivatives, making gradient backpropagation significantly simpler than applying the product rule to a chain of multiplications.
+\end{itemize}
+
+\section{5.4: Token-Level Decomposition}
+To train the model, we calculate the loss step-by-step. At step $t$, the model receives tokens $x_{<t}$ as input and outputs a logits vector $z_t \in \mathbb{R}^V$. We apply Softmax to get predicted probabilities $Q(Y) = \text{softmax}(z_t)$. The loss is evaluated against the actual next token $x_t$ (the target).
+
+\section{5.5: Cross-Entropy as Negative Log-Likelihood}
+The cross-entropy $H(P, Q)$ between the true target distribution $P(Y)$ and the model's predicted distribution $Q(Y)$ is defined as:
+\begin{equation}
+H(P, Q) = -\sum_{i=1}^V P(i) \log Q(i)
+\end{equation}
+In language modeling, the true distribution is a one-hot vector $P(Y)$ containing a $1.0$ at the index of the correct next token $k$ ($P(k) = 1.0$), and $0.0$ elsewhere ($P(i) = 0.0$ for $i \neq k$). Substituting this into the cross-entropy formula:
+\begin{align}
+H(P, Q) &= -\left( 0\cdot\log Q(0) + \dots + 1\cdot\log Q(k) + \dots + 0\cdot\log Q(V-1) \right) \\
+&= -\log Q(k) = -\log P(x_t = \text{correct} \mid x_{<t})
+\end{align}
+Thus, the cross-entropy loss $\mathcal{L}_t$ at step $t$ is exactly the negative log-likelihood (NLL) of the correct next token. Minimizing cross-entropy over the sequence is mathematically identical to maximizing the sequence log-likelihood.
+
+\subsection*{Intuition Check: The Mathematical Definition of a "Stochastic Parrot"}
+The famous paper \textit{"On the Dangers of Stochastic Parrots"} (Bender et al.) critiques Large Language Models as systems that "haphazardly stitch together sequences of linguistic forms... without any reference to meaning." We can understand this critique directly from the mathematical objective function we use to train them.
+
+When we minimize Cross-Entropy Loss:
+\begin{equation}
+\mathcal{L} = -\sum_{t=1}^T \log P(x_t \mid x_{<t}; \theta)
+\end{equation}
+the model is optimized to do exactly one thing: match the conditional probability distributions of the training corpus.
+\begin{itemize}
+    \item \textbf{Syntactic Plausibility vs. Semantic Truth:} The model learns which sequences of characters or tokens are statistically likely to follow each other (syntactic form). It does *not* possess a grounding mechanism or reference to physical reality (semantics).
+    \item \textbf{Why Hallucinations Occur Mathematically:} If the sequence \textit{"Thomas Jefferson invented the internet"} has a higher conditional probability given a specific context than the truth, the maximum likelihood objective forces the model to output it. The model optimizes for **statistical likelihood** (looking plausible based on data distributions), not **factuality** (matching external reality).
+\end{itemize}
+Optimizing for cross-entropy makes the model a highly sophisticated statistical correlation engine—a mathematical parrot.
+
+\subsection*{What This Unlocks}
+After mastering this chapter, you can now understand:
+\begin{itemize}
+    \item Why LLM losses are calculated using cross-entropy.
+    \item How perplexity metrics indicate model learning (Chapter 23).
+    \item The math behind decoding strategies (like temperature and top-k) which manipulate the next-token probability distribution (Chapter 10).
+\end{itemize}
+
+\section{Exercise 81: Autoregressive Probability Factorization}
+
+\subsection*{Solved Step-by-Step Example}
+Suppose we have a sequence of three tokens: $[x_1, x_2, x_3] = [\text{``AI'', ``is'', ``fun''}]$.
+The model predicts the following step-by-step probabilities:
+\begin{itemize}
+    \item $P(x_1 = \text{``AI''}) = 0.4$
+    \item $P(x_2 = \text{``is''} \mid x_1 = \text{``AI''}) = 0.8$
+    \item $P(x_3 = \text{``fun''} \mid x_1 = \text{``AI''}, x_2 = \text{``is''}) = 0.5$
+\end{itemize}
+Let us calculate the joint probability of the entire sequence:
+\begin{align*}
+P(\text{``AI is fun''}) &= P(x_1) \cdot P(x_2 \mid x_1) \cdot P(x_3 \mid x_1, x_2) \\
+&= 0.4 \cdot 0.8 \cdot 0.5 = 0.16 \text{ (16\%)}
+\end{align*}
+Now, let us calculate the total log-likelihood:
+\begin{align*}
+\ln P(\text{``AI is fun''}) &= \ln(0.4) + \ln(0.8) + \ln(0.5) \\
+&\approx -0.9163 - 0.2231 - 0.6931 = -1.8325
+\end{align*}
+Notice that $e^{-1.8325} \approx 0.16$, confirming the math matches.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given model predictions $P(x_1) = 0.5$, $P(x_2 \mid x_1) = 0.6$, and $P(x_3 \mid x_1, x_2) = 0.2$, calculate the joint probability and the total natural log-likelihood.
+    \item Why does a lower joint sequence probability correspond to a more negative log-likelihood?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 82: Cross-Entropy and Perplexity from Logits}
+
+\subsection*{Solved Step-by-Step Example}
+For a sequence step, the correct target token index is 0. The model outputs logits $z = [1.5, 0.5]$.
+Let us compute the cross-entropy loss and perplexity:
+\begin{enumerate}
+    \item Apply Softmax to find probabilities:
+    \begin{itemize}
+        \item Exponents: $e^{1.5} \approx 4.48$, $e^{0.5} \approx 1.65$.
+        \item Sum: $4.48 + 1.65 = 6.13$.
+        \item Probability of target (index 0): $P(X=0) = 4.48 / 6.13 \approx 0.73$.
+    \end{itemize}
+    \item Calculate Cross-Entropy:
+    \begin{equation*}
+    \mathcal{L} = -\ln(P(X=0)) = -\ln(0.73) \approx 0.315 \text{ nats}
+    \end{equation*}
+    \item Calculate Perplexity:
+    \begin{equation*}
+    \text{PPL} = e^{\mathcal{L}} = e^{0.315} \approx 1.37
+    \end{equation*}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item The correct target token is at index 1. The model outputs logits $z = [0.0, 2.0]$. Compute the cross-entropy loss and perplexity step-by-step.
+    \item If a model predicts a target token with absolute certainty ($P(X=k)=1.0$), what are its cross-entropy loss and perplexity?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 82A: Numerical Underflow vs. Log-Probability Summation}
+
+\subsection*{Concept}
+When computing the joint probability of a sequence of tokens, we multiply their individual transition probabilities:
+\begin{equation}
+P(W) = \prod_{i=1}^N P(w_i \mid w_{<i})
+\end{equation}
+Because probability values are bounded by $[0, 1]$, multiplying many small decimals (e.g. $10^{-6} \times 10^{-7} \times \dots$) quickly underflows to absolute zero ($0.0$) in computer memory (exceeding floating-point representation limits like IEEE 754 float32).
+To prevent this numerical instability, we operate in the **log-space**. By taking the natural logarithm of the joint probability, the product is transformed into a summation:
+\begin{equation}
+\ln P(W) = \sum_{i=1}^N \ln P(w_i \mid w_{<i})
+\end{equation}
+Because log-probabilities are negative real numbers (e.g. $\ln(10^{-6}) \approx -13.82$), they accumulate steadily without underflowing.
+
+\subsection*{Why It Matters}
+Modern language models generate sequences containing hundreds of tokens. Computing sequence likelihoods in log-space is the fundamental software standard across all machine learning frameworks to avoid numerical underflow.
+
+\subsection*{Solved Step-by-Step Example}
+Given a sequence of 4 generated tokens, with next-token probabilities:
+$P = [10^{-15}, 10^{-20}, 10^{-12}, 10^{-18}]$.
+Let us compare direct multiplication vs. log-summation:
+\begin{enumerate}
+    \item **Direct Multiplication:**
+    \begin{equation}
+    P(W) = 10^{-15} \times 10^{-20} \times 10^{-12} \times 10^{-18} = 10^{-65}
+    \end{equation}
+    In float32 precision, the smallest positive denormalized value is $\approx 1.4 \times 10^{-45}$. Since $10^{-65} < 10^{-45}$, the direct multiplication value underflows and is rounded to exactly **0.0**, destroying the model's likelihood metric.
+    \item **Log-Probability Summation:**
+    \begin{itemize}
+        \item Compute natural logs: $\ln(10^{-k}) = -k \ln(10) \approx -k \times 2.3026$.
+        \begin{itemize}
+            \item $\ln(10^{-15}) \approx -15 \times 2.3026 = -34.539$
+            \item $\ln(10^{-20}) \approx -20 \times 2.3026 = -46.052$
+            \item $\ln(10^{-12}) \approx -12 \times 2.3026 = -27.631$
+            \item $\ln(10^{-18}) \approx -18 \times 2.3026 = -41.447$
+        \end{itemize}
+        \item Sum the log values:
+        \begin{equation}
+        \ln P(W) \approx -34.539 - 46.052 - 27.631 - 41.447 = -149.669
+        \end{equation}
+    \end{itemize}
+\end{enumerate}
+The value $-149.669$ is easily represented as a standard float32 value, avoiding underflow.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Suppose we have a sequence of 3 tokens with probabilities $P = [10^{-25}, 10^{-10}, 10^{-15}]$. Calculate the joint log-probability $\ln P(W)$ by hand. (Hint: $\ln(10) \approx 2.3026$).
+    \item If the joint log-probability of a sequence is $\ln P(W) = -23.026$, what is the original joint probability $P(W)$?
+\end{enumerate}
+
+\newpage
+

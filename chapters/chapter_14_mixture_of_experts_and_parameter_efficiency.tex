@@ -1,0 +1,125 @@
+\chapter{Mixture of Experts \& Parameter Efficiency}
+
+This chapter targets efficiency methods that accelerate training and inference computation.
+
+\section{Exercise 42: Mixture of Experts (MoE) Top-2 Routing}
+
+\subsection*{Concept}
+An MoE layer utilizes a router to forward each token to the top $K$ (e.g. 2) most suitable ``expert'' networks:
+\begin{equation}
+y = \sum_{i \in TopK} w_i E_i(x)
+\end{equation}
+where $w_i$ are Softmax-normalized weights of the selected gating logits.
+
+\subsection*{Why It Matters}
+MoE architectures (Mixtral, GPT-4) scale model parameter capacity without matching hardware FLOP demand, activating only a small sub-network per token.
+
+\subsection*{Solved Step-by-Step Example}
+Router logits for 4 experts: $S = [1.2, 0.4, 2.5, -0.8]$.
+Expert output vectors: $E_1(x) = [1.0, 2.0]$, $E_3(x) = [0.0, 4.0]$.
+Routing strategy: Top-2 experts. Approximations: $e^{2.5} \approx 12.182$, $e^{1.2} \approx 3.320$.
+\begin{enumerate}
+    \item Identify the top-2 logits: $2.5$ (Expert 3, index 2) and $1.2$ (Expert 1, index 0).
+    \item Apply Softmax to these two logits:
+    \begin{itemize}
+        \item $\text{Sum} = e^{2.5} + e^{1.2} \approx 12.182 + 3.320 = 15.502$.
+        \item $w_3 = 12.182 / 15.502 \approx 0.786$.
+        \item $w_1 = 3.320 / 15.502 \approx 0.214$.
+    \end{itemize}
+    \item Calculate the weighted combination output $y$:
+    \begin{equation}
+    y = 0.786 \cdot [0.0, 4.0] + 0.214 \cdot [1.0, 2.0] = [0.214, 3.572]
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Route a token if the logits are $S = [0.5, 3.0, 1.0, 3.0]$ (assume tie-breaker favors Expert 1 over Expert 3).
+    \item What is the combined output if the experts output $E_1(x) = [2.0, 0.0]$ and $E_2(x) = [1.0, 1.0]$?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 43: Switch Transformer Expert Capacity Routing}
+
+\subsection*{Concept}
+The Switch Transformer simplifies MoE routing by routing each token to only a single expert ($K=1$). To maintain balanced computation across parallel processors, each expert has a fixed \textit{expert capacity} denoting the maximum number of tokens it can process:
+\begin{equation}
+\text{Expert Capacity} = \left( \frac{\text{Tokens in Batch}}{\text{Number of Experts}} \right) \times \text{Capacity Factor}
+\end{equation}
+If tokens routed to an expert exceed this capacity, the overflow tokens bypass the expert layers entirely and are passed directly to the next block via their residual connections.
+
+\subsection*{Why It Matters}
+Switch routing reduces communication and routing overhead. Setting a capacity limit prevents hardware bottlenecks where one expert becomes overloaded while others sit idle.
+
+\subsection*{Solved Step-by-Step Example}
+We have 5 tokens ($X_1, X_2, X_3, X_4, X_5$) and 3 experts ($E_A, E_B, E_C$).
+Expert Capacity is capped at 2 tokens per expert.
+The Top-1 routing decisions for the tokens are:
+\begin{itemize}
+    \item $X_1 \rightarrow E_A, \quad X_2 \rightarrow E_B, \quad X_3 \rightarrow E_A, \quad X_4 \rightarrow E_C, \quad X_5 \rightarrow E_C, \quad X_6 \rightarrow E_C$.
+\end{itemize}
+Trace the routing:
+\begin{enumerate}
+    \item **Allocate to Expert A:** $X_1$ and $X_3$. Total = 2. Capacity (2) met.
+    \item **Allocate to Expert B:** $X_2$. Total = 1. Under capacity.
+    \item **Allocate to Expert C:** $X_4, X_5$, and $X_6$. Total = 3. This exceeds capacity!
+    \item **Handle overflow:** The first two tokens ($X_4, X_5$) are routed to Expert C. The third token ($X_6$) is dropped from the expert and passes through unmodified.
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Route the batch above if the capacity limit is decreased to 1 token per expert. Which tokens are bypassed?
+    \item What is the role of the Capacity Factor in balancing memory vs. model accuracy?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 44: LoRA (Low-Rank Adaptation) Parameter Update}
+
+\subsection*{Concept}
+LoRA freezes the base weights $W_0 \in \mathbb{R}^{d \times d}$ and updates them using two low-rank matrices $B \in \mathbb{R}^{d \times r}$ and $A \in \mathbb{R}^{r \times d}$ where $r \ll d$:
+\begin{equation}
+W = W_0 + \frac{\alpha}{r} (B A)
+\end{equation}
+
+\subsection*{Why It Matters}
+This parameter-efficient technique reduces trainable parameters by over $99\%$, allowing rapid and cheap fine-tuning of massive foundation models.
+
+\subsection*{Intuition Check}
+Why does multiplying two skinny matrices ($B \times A$) together approximate a massive weight update matrix? Think of it using the **Painting Analogy**. If you want to paint a mural on a wall, you could describe the color of every single pixel (which takes millions of parameters, like updating $W_0 \in \mathbb{R}^{4096 \times 4096}$). Or, you could describe the change with a single coordinated stroke, like "paint a diagonal blue stripe" (which only requires a few parameters, like $B \in \mathbb{R}^{4096 \times 8}$ and $A \in \mathbb{R}^{8 \times 4096}$). Restricting the update $\Delta W$ to a low rank $r$ forces the model to only learn changes along a small number of coordinated directions, cutting trainable parameters by 99% while still capturing the core updates needed to adapt the model.
+
+\subsection*{Solved Step-by-Step Example}
+\begin{itemize}
+    \item Base weight $W_0 \in \mathbb{R}^{3 \times 3}$:
+    \begin{equation*}
+    W_0 = \begin{bmatrix} 1 & 0 & 2 \\ 0 & 3 & 1 \\ 2 & 1 & 0 \end{bmatrix}
+    \end{equation*}
+    \item LoRA components: $B = \begin{bmatrix} 2 \\ 1 \\ -1 \end{bmatrix}$ (shape $3 \times 1$) and $A = \begin{bmatrix} 1 & 3 & 0 \end{bmatrix}$ (shape $1 \times 3$).
+    \item Rank $r = 1$, scale factor $\alpha = 2$.
+\end{itemize}
+Calculate updated weight matrix $W$:
+\begin{enumerate}
+    \item Compute outer product $B A$:
+    \begin{equation*}
+    B A = \begin{bmatrix} 2 \\ 1 \\ -1 \end{bmatrix} \begin{bmatrix} 1 & 3 & 0 \end{bmatrix} = \begin{bmatrix} 2(1) & 2(3) & 2(0) \\ 1(1) & 1(3) & 1(0) \\ -1(1) & -1(3) & -1(0) \end{bmatrix} = \begin{bmatrix} 2 & 6 & 0 \\ 1 & 3 & 0 \\ -1 & -3 & 0 \end{bmatrix}
+    \end{equation*}
+    \item Scale by $\frac{\alpha}{r} = 2$:
+    \begin{equation*}
+    \Delta W = 2 \times \begin{bmatrix} 2 & 6 & 0 \\ 1 & 3 & 0 \\ -1 & -3 & 0 \end{bmatrix} = \begin{bmatrix} 4 & 12 & 0 \\ 2 & 6 & 0 \\ -2 & -6 & 0 \end{bmatrix}
+    \end{equation*}
+    \item Add to $W_0$:
+    \begin{equation}
+    W = W_0 + \Delta W = \begin{bmatrix} 1+4 & 0+12 & 2+0 \\ 0+2 & 3+6 & 1+0 \\ 2-2 & 1-6 & 0+0 \end{bmatrix} = \begin{bmatrix} 5 & 12 & 2 \\ 2 & 9 & 1 \\ 0 & -5 & 0 \end{bmatrix}
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Real-World Bridge: Fine-Tuning LLaMA on a Single GPU}
+In a standard foundation model like LLaMA-7B, full fine-tuning requires updating 7 billion parameters. This means storing gradients and optimizer states for each weight, requiring over 28 GB of VRAM just for training statistics. By using LoRA with a low rank $r=8$, we freeze the massive 7B base weights and only train the small matrices $A$ and $B$, which contain only 0.1\% of the parameters. This drops training memory requirements dramatically, allowing developers to fine-tune LLaMA on a single consumer GPU (like an RTX 4090) instead of a corporate GPU server cluster.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute $W$ if $B$ is changed to $B = \begin{bmatrix} 1 \\ 0 \\ 1 \end{bmatrix}$.
+    \item Show that using $B$ and $A$ requires fewer parameters than a full $\Delta W \in \mathbb{R}^{d \times d}$ matrix when $d=4096$ and $r=8$.
+\end{enumerate}
+

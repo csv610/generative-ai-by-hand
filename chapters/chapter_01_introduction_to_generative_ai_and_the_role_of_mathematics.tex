@@ -1,0 +1,193 @@
+\chapter{Introduction to Generative AI \& the Role of Mathematics}
+
+\section{The Shift in Programming Paradigms}
+Historically, software engineering operated on a rule-based paradigm: developers wrote explicit instructions (rules) to process inputs (data) and produce outputs (answers). If you wanted to build a spam filter, you wrote nested \texttt{if-else} loops checking for specific keywords. While this works for simple systems, it fails for complex, high-dimensional tasks like speech recognition, machine translation, or image synthesis. It is virtually impossible to write a set of hardcoded rules that define what a ``cat'' looks like in terms of raw pixel colors under different lighting conditions and angles.
+
+Machine learning flips this paradigm: we feed the system inputs (data) and correct outputs (answers), and the model learns the rules (known as \textbf{parameters}—the adjustable numerical ``knobs'' or weights inside the network) itself. Generative AI is a subset of this paradigm, focused on training neural networks to understand the structural patterns and underlying probability distributions of human-created data.
+
+Rather than simply classifying an image or predicting a single category, a generative model learns the structure of the training data to create brand-new examples. For instance, when you write a prompt for a Large Language Model (LLM), the model uses its learned weights to calculate the probability of all possible next tokens. It selects one token (using decoding rules, which we study in Chapter 10), appends it to the prompt, and runs the calculation again. This is called an \textbf{autoregressive loop}—a step-by-step cycle where the model's own output is fed back into its input to generate the next token in the sequence.
+
+At the heart of modern Generative AI is the \textbf{Transformer}—the standard neural network architecture that powers Large Language Models (like ChatGPT, Gemini, and Claude) as well as modern vision and audio generators. First introduced in 2017, the Transformer's key innovation is the \textbf{self-attention mechanism} (which we explore in Chapter 6). Self-attention is a mathematical operation that allows a model to process all parts of an input sequence concurrently, mapping contextual relationships between tokens, pixels, or audio frequencies by dynamically calculating which elements are most relevant to one another. Before we build and trace the full Transformer blocks in Chapters 11 and 12, we will explore its mathematical ingredients—such as transposes, matrix multiplications, and vector spaces—in the early chapters of this workbook.
+
+\section{What Is Generated? The Three Core Paradigms}
+
+To understand the mathematical design of different models, you must first ask a fundamental question: \textit{What is the model actually generating?} 
+
+In modern generative AI, models are divided into three primary paradigms based on their output targets and generation mechanisms:
+
+\subsection*{1. Tokens (Autoregressive / Sequential Generation)}
+\begin{itemize}
+    \item \textbf{What is generated:} A sequence of discrete symbols called **tokens** (subword fragments, characters, or code syntax) generated step-by-step.
+    \item \textbf{How it works:} The model reads a sequence of tokens, projects them to vector coordinates, and calculates a probability distribution over its entire vocabulary for the very next token. We sample a single token from this distribution, append it to our input sequence, and run the entire network again. This is the **autoregressive loop** (e.g. $P(x_t \mid x_{<t})$).
+    \item \textbf{Primary Models:} Large Language Models (LLMs) like Llama, GPT-4, and Claude.
+    \item \textbf{Key Modality:} Text, software code, musical notes, and discrete agent actions.
+\end{itemize}
+
+\subsection*{2. Data via Latent Variables (Single-Step Reconstruction)}
+\begin{itemize}
+    \item \textbf{What is generated:} Complex, continuous high-dimensional data (like a complete 2D image) in a single direct forward pass from a compressed mathematical representation.
+    \item \textbf{How it works:} During training, the model learns a compressed ``latent space'' (a low-dimensional grid of coordinates capturing the essential features of the training data). To generate a new sample, we choose a random coordinate vector $z$ (a latent variable sampled from a simple distribution like a Gaussian $\mathcal{N}(0, I)$) and pass it through a **decoder** network, which reconstructs the full-size data in one single step.
+    \item \textbf{Primary Models:} Variational Autoencoders (VAEs) and Generative Adversarial Networks (GANs).
+    \item \textbf{Key Modality:} Grayscale/color images, 3D meshes, and compressed audio features.
+\end{itemize}
+
+\subsection*{3. Data via Iterative Denoising (Step-by-Step Restoration)}
+\begin{itemize}
+    \item \textbf{What is generated:} High-fidelity continuous data (images, video, or audio waveforms) by gradually refining random static.
+    \item \textbf{How it works:} Instead of generating an image in a single step, the model starts with a grid of pure random noise (Gaussian static). Over a series of steps (e.g., 50 to 100 iterations), a neural network predicts the noise pattern present in the grid (which is the standard DDPM teaching parameterization, though models can also be trained to predict the original image $x_0$ or velocity $v$ directly) and subtracts it. Step-by-step, the random static is guided to crystallize into a sharp, coherent, high-resolution sample.
+    \item \textbf{Primary Models:} Diffusion Models (like Stable Diffusion and Midjourney).
+    \item \textbf{Key Modality:} Photorealistic images, video clips, and raw audio waveforms.
+\end{itemize}
+
+\section{The Core Mathematical Pillars}
+Generative models are built entirely on three branches of mathematics. Each branch plays a specific, structural role in how models store, process, and learn information:
+
+\begin{enumerate}
+    \item \textbf{Linear Algebra (The Structural Frame):} 
+    Linear algebra is the language of neural network architecture (which we trace in detail starting with Chapter 2). Modern models represent concepts as \textbf{vectors} (ordered lists of numbers representing coordinates in space) and \textbf{matrices} (2D grids of numbers, which we practice in Chapter 2, Exercises 1--2). High-dimensional vector spaces allow us to capture semantic relationships: similar tokens (like ``king'' and ``queen'') are projected to nearby coordinates in a shared space. When data passes through a layer, it undergoes linear transformations (geometric actions like rotation, scaling, and shearing) represented by matrix multiplications ($x W$, which we compute in Chapter 2, Exercise 2).
+    
+    \item \textbf{Calculus (The Optimization Engine):} 
+    If linear algebra defines the structure of the model, calculus defines how it learns. A neural network starts with random parameters (weights and biases), producing poor outputs. We measure the quality of these outputs using a \textbf{loss function}—a mathematical scorecard that calculates how far off the model's guess was from the correct answer (which we trace in Chapter 9). Calculus allows us to calculate partial derivatives of the loss with respect to every parameter (known as the \textbf{gradient}—a vector of directions telling us how to turn each parameter knob to decrease the model's error). By applying the chain rule (known as \textbf{backpropagation}—the mathematical process of tracing errors backward through the network to update the parameters, which we calculate step-by-step in Chapter 8), we can determine exactly how to adjust each weight to minimize the loss.
+    
+    \item \textbf{Probability and Statistics (The Language of Uncertainty):} 
+    Generative AI is fundamentally probabilistic. Models do not produce a single deterministic answer; they predict a probability distribution over possible outputs. We use statistical concepts to manage this uncertainty:
+    \begin{itemize}
+        \item \textbf{Logits:} These are the raw, unnormalized numerical scores output by the neural network's final layer.
+        \item \textbf{Softmax:} A mathematical function that takes raw scores (logits) and squashes them into a probability distribution (where all numbers are between 0 and 1 and add up to 1.0 or 100\%).
+        \item \textbf{Temperature:} A hyperparameter (a configuration setting) that scales logits before the softmax step, controlling the randomness (entropy) of the output (which we trace in Chapter 10). A lower temperature makes the model safe and predictable; a higher temperature makes it creative and random.
+        \item \textbf{Causal Masking:} A statistical constraint (essentially a matrix of zeros and negative infinities) that prevents tokens from looking at future steps during training (which we implement by hand in Chapter 6 and Chapter 12).
+        \item \textbf{Noise Schedules:} In Diffusion models, statistics govern the forward addition and reverse removal of Gaussian noise (random pixel static), defining how a model constructs a clean image from chaotic patterns (which we study in Chapter 17).
+    \end{itemize}
+\end{enumerate}
+
+\section{From Sensory Data to Matrices: The Unified Representation}
+A fundamental concept in modern AI is that neural networks cannot directly see images, hear sounds, or read text. They only understand numbers. Specifically, they perform mathematical operations on multi-dimensional grids of numbers called \textbf{tensors} (which are simply matrices expanded to higher dimensions: a scalar is 0D, a vector is 1D, a matrix is 2D, and a tensor is 3D or higher). 
+
+Before any generative model can process input data, it must map that data into a standardized matrix format. Let us trace how different human sensory inputs are converted into these mathematical structures:
+
+\subsection*{1. Text to Matrices}
+Tokens have no inherent mathematical meaning. To process a sentence:
+\begin{enumerate}
+    \item \textbf{Tokenization:} We split the text into smaller subword units called tokens, such as prefixes, syllables, or single characters (which we trace in Chapter 4). For example, the sentence ``Deep Learning'' might be split into tokens: \texttt{["Deep", " Learning"]}.
+    \item \textbf{Integer Mapping:} Each unique token in the vocabulary is mapped to a unique integer ID (e.g., \texttt{["Deep" $\to 1432$, " Learning" $\to 879]$}).
+    \item \textbf{Embedding Vectors:} We use a lookup table (an embedding matrix $W_{\text{embed}} \in \mathbb{R}^{V \times d}$, where $V$ is vocabulary size and $d$ is embedding dimension, which we trace in Chapter 4) to map each integer ID to a dense vector of float values (coordinates representing the token's semantic meaning):
+    \begin{equation*}
+    1432 \to [0.12, -0.84, 0.45], \quad 879 \to [0.93, 0.11, -0.62]
+    \end{equation*}
+    \item \textbf{Sequence Matrix:} If our sentence has $T$ tokens and each token is represented by a vector of size $d$, we stack these vectors row-by-row to form a **2D sequence matrix** of shape $T \times d$.
+\end{enumerate}
+
+\subsection*{2. Images to Matrices}
+An image is a spatial grid of pixel values:
+\begin{enumerate}
+    \item \textbf{Grayscale Images:} Represented as a **2D matrix** of shape $H \times W$ (Height $\times$ Width), where each cell contains a single intensity value (typically scaled from $0.0$ for black to $1.0$ for white).
+    \item \textbf{Color Images:} Represented as a **3D tensor** of shape $H \times W \times C$, where $C=3$ channels represent Red, Green, and Blue (RGB) color intensities.
+    \item \textbf{Patch Projection (Vision Transformers):} To feed an image into a Transformer, we divide the 3D tensor into non-overlapping spatial patches of size $P \times P$. We flatten each patch into a 1D vector of size $P^2 \cdot C$ and project it via a matrix multiplication to the model's hidden dimension $d$. Stacking these projected vectors yields a **2D sequence matrix** of shape $N_{\text{patches}} \times d$ (which we trace in Chapter 27).
+\end{enumerate}
+
+\subsection*{3. Video to Matrices}
+A video is a sequence of images moving over time:
+\begin{enumerate}
+    \item \textbf{Video Tensor:} Represented as a **4D tensor** of shape $T \times H \times W \times C$, where $T$ is the number of frames over time, $H \times W$ is the spatial resolution, and $C$ is the color channels.
+    \item \textbf{Spacetime Cubes:} We divide the 4D tensor into 3D spacetime cubes of size $P_T \times P_H \times P_W$ (representing small patches of space over a short window of time). Each cube is flattened to a vector of size $P_T \cdot P_H \cdot P_W \cdot C$ and projected via linear weights to the hidden dimension $d$. Stacking them row-by-row yields a **2D sequence matrix** of shape $N_{\text{spacetime\_patches}} \times d$ (which we trace in Chapter 27).
+\end{enumerate}
+
+\subsection*{4. Audio to Matrices}
+Sound waves are continuous 1D pressure signals over time:
+\begin{enumerate}
+    \item \textbf{Continuous Signal:} A microphone captures air pressure changes as a 1D sequence of amplitude numbers sampled thousands of times per second (e.g., 16,000 Hz).
+    \item \textbf{Log-Mel Spectrogram:} We split the 1D signal into overlapping time windows and apply a mathematical tool called the \textbf{Fourier Transform}—which acts like a prism, splitting a complex sound wave into its individual musical frequencies. By stacking these frequency slices side-by-side, we construct a **2D spectrogram matrix** where the y-axis is frequency bins, the x-axis is time bins, and each cell represents the loudness of a pitch at a specific moment (which we explain in Chapter 21).
+    \item \textbf{Patch Projection:} We slice this 2D spectrogram into column vectors representing the frequency intensities active at each time step and project them using a weight matrix to the model's hidden dimension $d$. Stacking them yields a **2D sequence matrix** of shape $T_{\text{audio\_steps}} \times d$ (which we trace in Chapter 27).
+\end{enumerate}
+
+\subsection*{The Unified Insight}
+Notice the final step for every single modality: whether the source input is a word, a photo, a video frame, or a musical note, the front-end projection layer of a multimodal model transforms it into a standardized **2D sequence matrix of shape $N 	imes d$** (where $N$ is the number of tokens/patches, and $d$ is the embedding dimension).
+
+Once all modalities are mapped to this shared matrix format, the internal self-attention blocks of the Transformer process them using the exact same matrix multiplication formulas (which we study in Chapters 6 and 12). This unified representation is the mathematical secret that allows a single model (like Google Gemini) to reason across text, code, audio, and video simultaneously.
+
+\section{The Necessary Tools for AI Development}
+Building, training, and deploying generative models requires a specialized stack of hardware and software tools. As a student entering the field, you must become familiar with the following components:
+
+\subsection*{1. Software Frameworks \& Libraries}
+\begin{itemize}
+    \item \textbf{Python:} The standard programming language for AI. While the low-level computations are written in highly optimized C++ and assembly, Python serves as the main wrapper language due to its simple syntax and rich package ecosystem.
+    \item \textbf{PyTorch:} The dominant deep learning library developed by Meta. PyTorch is built around a dynamic execution graph and features an automatic differentiation engine (\texttt{autograd}—a tool that automatically tracks mathematical operations on tensors and computes their gradients for backpropagation, which we trace in Chapters 8 and 25).
+    \item \textbf{JAX:} Developed by Google, JAX is a high-performance numerical computing library. It combines automatic differentiation with an optimizing compiler (XLA—which groups operations together to run highly optimized GPU and TPU instructions, which we use for code runtimes in Chapter 25).
+    \item \textbf{NumPy:} The foundational Python library for scientific computing. It provides multi-dimensional array operations on the CPU and is the standard format for importing, cleaning, and preprocessing dataset structures before passing them to deep learning libraries.
+    \item \textbf{Hugging Face Ecosystem:} A repository of pre-trained model weights (Transformers), datasets, and tokenization libraries (which we connect in Chapters 4 and 24). It allows developers to download state-of-the-art models and fine-tune them on custom data with minimal setup.
+\end{itemize}
+
+\subsection*{2. Hardware Accelerators}
+Standard computer processors (CPUs) are designed for sequential execution, processing a few complex operations at a time. Because deep learning models require billions of simple matrix multiplications in parallel, they rely on specialized hardware:
+\begin{itemize}
+    \item \textbf{GPUs (Graphics Processing Units):} Graphics cards developed by NVIDIA and AMD contain thousands of small, simple cores that can perform floating-point matrix arithmetic simultaneously. NVIDIA's GPUs dominate the field because of \textbf{CUDA (Compute Unified Device Architecture)}, a software layer that allows developers to write code that runs directly on GPU cores.
+    \item \textbf{TPUs (Tensor Processing Units):} Custom application-specific integrated circuits (ASICs) designed by Google specifically to accelerate matrix multiplications in deep learning.
+    \item \textbf{MPS (Metal Performance Shaders):} Apple's framework that enables hardware-accelerated tensor operations on Apple Silicon (M-series chips), allowing developers to run and test models locally on macOS hardware.
+\end{itemize}
+
+\subsection*{3. Infrastructure \& Version Control}
+\begin{itemize}
+    \item \textbf{Virtual Environments (Conda/Pipenv):} Tools used to isolate Python packages for different projects, preventing version conflicts between deep learning libraries (like matching PyTorch and CUDA versions).
+    \item \textbf{Git \& GitHub:} Essential for code version control, tracking changes in model configurations, and collaborating on open-source repositories (like Karpathy's nanoGPT codebase, which we study in Chapter 24).
+\end{itemize}
+
+\section{The Lifecycle of a Generative AI Model}
+To understand why we study these specific mathematical exercises, it helps to see where they fit in the life of a real-world model:
+
+\begin{enumerate}
+    \item \textbf{Pre-training (Chapters 4--12):} 
+    The model is fed massive corpuses of raw text. The text is tokenized into integer IDs, mapped to embedding vectors, and passed through transformer blocks. In these blocks, queries, keys, and values project features to calculate self-attention scores. We measure how well the model predicts the next token using a loss function (Cross-Entropy).
+    \item \textbf{Fine-Tuning \& Alignment (Chapter 16):} 
+    To turn a raw next-token predictor into a helpful assistant, the model undergoes instruction tuning and preference alignment. We use algorithms like Direct Preference Optimization (DPO) and Proximal Policy Optimization (PPO) to adjust parameter weights based on human feedback (which we study in Chapter 16).
+    \item \textbf{Model Compression (Chapters 15 and 26):} 
+    To deploy large models onto consumer hardware, we compress their weights. We use \textbf{Quantization} techniques (converting high-precision decimal numbers into simple, compact integers like INT8 to save memory space with minimal loss in accuracy, which we trace in Chapters 15 and 26).
+    \item \textbf{Inference (Chapter 26):} 
+    When the model runs in production to generate text, we optimize speed using \textbf{KV Caching} (storing previously calculated key and value vectors in memory so we do not waste time recalculating queries and keys for the entire prompt at every new token generation, which we trace in Chapter 26).
+\end{enumerate}
+
+\section*{Why Hand Tracing is Your Secret Weapon}
+In production workflows, you will write a line of code like \texttt{loss.backward()} and PyTorch will calculate millions of gradients for you instantly. If the libraries do the math automatically, why should you calculate them by hand?
+
+The answer lies in building a \textbf{mental compiler}. When you write code, you see symbols, classes, and method calls. When you trace the math on paper, you see the actual values. You witness:
+\begin{itemize}
+    \item How a single negative pre-activation value permanently turns off a ReLU neuron (a dead ReLU, which we calculate in Chapter 9).
+    \item How causal masking blocks future tokens by writing negative infinities ($-\infty$) in the attention score matrix (which we trace in Chapters 6 and 12).
+    \item How scaling factors prevent attention weights from saturating (which we prove in Chapter 6).
+\end{itemize}
+
+By calculating these small examples yourself, you bridge the gap between abstract code symbols and physical numerical transformations. This physical intuition is what will allow you to read new research papers, debug custom architectures, and understand what is happening inside the black box. 
+
+Let us turn the page and begin this journey with the core mathematical tool of the entire field: matrix algebra.
+
+
+\newpage
+
+\section{Exercise 1A: Parameter Counting in Linear Layers}
+
+\subsection*{Concept}
+A fully-connected (linear) layer projects an input vector $\mathbf{x} \in \mathbb{R}^{d_{\text{in}}}$ to an output vector $\mathbf{y} \in \mathbb{R}^{d_{\text{out}}}$ using a weight matrix $\mathbf{W} \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$ and a bias vector $\mathbf{b} \in \mathbb{R}^{d_{\text{out}}}$:
+\begin{equation}
+\mathbf{y} = \mathbf{x} \mathbf{W}^T + \mathbf{b}
+\end{equation}
+The total number of parameters in the layer is the sum of weight elements and bias elements:
+\begin{equation}
+N_{\text{params}} = (d_{\text{in}} \cdot d_{\text{out}}) + d_{\text{out}}
+\end{equation}
+If bias is disabled (e.g., bias=False), the total parameters are simply $d_{\text{in}} \cdot d_{\text{out}}$.
+
+\subsection*{Why It Matters}
+Modern Large Language Models contain billions of parameters, the vast majority of which are stored in linear projection layers (attention projections and Feed-Forward Network blocks). Knowing how to count parameters is essential for estimating the VRAM footprint of a model before loading or training it.
+
+\subsection*{Solved Step-by-Step Example}
+Let an input embedding dimension be $d_{\text{in}} = 4096$, and an output projection dimension be $d_{\text{out}} = 4096$ with bias enabled.
+\begin{enumerate}
+    \item \textbf{Weight Parameters}: $d_{\text{in}} \times d_{\text{out}} = 4096 \times 4096 = 16,777,216$ elements.
+    \item \textbf{Bias Parameters}: $d_{\text{out}} = 4096$ elements.
+    \item \textbf{Total Parameters}: $16,777,216 + 4096 = 16,781,312$ parameters ($\approx 16.78$ million).
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate the total number of parameters in a linear layer with $d_{\text{in}} = 2048$ and $d_{\text{out}} = 8192$ with bias disabled.
+    \item An attention projection block contains three linear layers (Query, Key, and Value projections), each mapping from $d_{\text{model}}=4096$ to $d_{\text{model}}=4096$ with bias enabled. Calculate the combined parameter count of these three layers.
+\end{enumerate}

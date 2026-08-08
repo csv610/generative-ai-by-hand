@@ -1,0 +1,298 @@
+\chapter{Text Representations \& Token Math}
+
+This chapter bridges raw human text with numerical vectors that neural networks can process.
+
+\section{Exercise 4: Byte-Pair Encoding (BPE) Merge Step}
+
+\subsection*{Concept}
+
+\textbf{Problem Statement:}
+Computers cannot read strings. They need words converted into discrete numbers (indices). If we assign a unique number to every possible word in the English language, our vocabulary would be millions of words, causing our embedding matrices to occupy gigabytes of memory. If we only represent individual characters (a to z), the vocabulary is small (26), but the sequences become extremely long, and the model struggles to learn token-level patterns. We need a middle ground.
+
+\textbf{Intuition:}
+BPE is like finding common letter patterns in a book. It starts by treating every character as a single token. Then, it looks at the text, finds the most frequent pair of letters (like ``t'' and ``h''), and merges them into a new single token ``th''. It repeats this process until it has built a compact vocabulary of common syllables, words, and punctuation.
+
+\subsection*{Wikipedia-Free Concept: Why "Byte-Pair" Encoding?}
+BPE was originally invented in 1994 as a standard file compression algorithm (like ZIP files). If a file had the word \texttt{"the"} repeating thousands of times, BPE would replace the bytes representing the letters \texttt{"t"}, \texttt{"h"}, and \texttt{"e"} with a single unused byte (like a special character). In LLMs, we use the exact same logic. Instead of compressing a file, we compress raw characters into subword tokens (like \texttt{"ing"} or \texttt{"tion"}). This keeps the model's sequence length short while keeping the vocabulary table small enough to fit into GPU memory.
+
+\textbf{Formal Definition:}
+Given a corpus of word frequencies, the BPE tokenizer:
+\begin{enumerate}
+    \item Represents words as sequences of character tokens plus an end-of-word token.
+    \item Counts the frequency of all adjacent character/token pairs.
+    \item Merges the most frequent pair $(t_i, t_j)$ into a single new vocabulary token.
+    \item Repeats for a set number of merge iterations.
+\end{enumerate}
+
+\subsection*{Solved Step-by-Step Example}
+Given a vocabulary corpus with the following frequencies:
+\begin{itemize}
+    \item \texttt{"h u g"}: 4 times
+    \item \texttt{"p u g"}: 2 times
+    \item \texttt{"b u g"}: 1 time
+    \item \texttt{"h u g s"}: 1 time
+\end{itemize}
+Base vocabulary: $V_0 = \{\texttt{'b', 'g', 'h', 'p', 's', 'u'}\}$.
+Let us identify and count all adjacent character pairs:
+\begin{enumerate}
+    \item Count occurrences:
+    \begin{itemize}
+        \item \texttt{h u}: appears in \texttt{"h u g"} ($4 \times$) + \texttt{"h u g s"} ($1 \times$) = 5 times.
+        \item \texttt{u g}: appears in \texttt{"h u g"} ($4 \times$) + \texttt{"p u g"} ($2 \times$) + \texttt{"b u g"} ($1 \times$) + \texttt{"h u g s"} ($1 \times$) = 8 times.
+        \item \texttt{p u}: appears in \texttt{"p u g"} ($2 \times$) = 2 times.
+        \item \texttt{b u}: appears in \texttt{"b u g"} ($1 \times$) = 1 time.
+        \item \texttt{g s}: appears in \texttt{"h u g s"} ($1 \times$) = 1 time.
+    \end{itemize}
+    \item The pair with the highest frequency is \texttt{u g} (8 times).
+    \item Merge the pair: \texttt{u} + \texttt{g} $\rightarrow$ \texttt{ug}.
+\end{enumerate}
+
+The updated vocabulary is:
+\begin{equation}
+V_1 = \{\texttt{'b', 'g', 'h', 'p', 's', 'u', 'ug'}\}
+\end{equation}
+
+\subsection*{Why It Matters}
+\begin{itemize}
+    \item \textbf{LLM Tokenizers:} Modern LLMs (like GPT-4 and Llama) use BPE vocabularies of size 32,000 to 256,000. Merging characters into common tokens reduces sequence length, saving memory and compute during attention calculation.
+\end{itemize}
+
+\textbf{Implementation Lens:}
+In code (like OpenAI's \texttt{tiktoken} library), BPE is implemented using a lookup table of merge rules. The tokenizer reads raw text, splits it into characters, and greedily merges pairs according to the order of the rules in the dictionary.
+
+\textbf{Common Confusions \& Beginner Pitfalls:}
+\begin{itemize}
+    \item \textbf{Spelling Blindness:} Because LLMs see the world as token IDs (like token ID \texttt{1432} for ``Deep''), they do not see individual characters. This is why LLMs struggle with character tasks, like counting the letters in a token or spelling a token backwards.
+    \item \textbf{Whitespace Sensitivity:} BPE tokenizers treat leading spaces as part of the token (e.g. \texttt{"\_learning"} and \texttt{"learning"} are different tokens). This means formatting typos (like double spaces) can dramatically alter a model's responses.
+\end{itemize}
+
+\textbf{Summary:}
+BPE compresses raw text into a vocabulary of subword tokens by iteratively merging the most frequent adjacent character/token pairs in a dataset.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given the corpus above, calculate the frequencies of adjacent pairs for the \textit{second} merge step. Which pair is merged next?
+    \item What is the final vocabulary after the second merge?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 5: One-Hot Encoding and Embedding Matrix Lookup}
+
+\subsection*{Concept}
+
+\textbf{Problem Statement:}
+Once text is tokenized into integer IDs (like token \texttt{1432} for ``Deep''), we need to convert these integers into dense vectors that represent their meaning. An integer is just an arbitrary index; a neural network cannot multiply weights by a index number directly without introducing false ordinal relationships (e.g. token ID 2 is not ``twice'' token ID 1). We need a mathematically clean way to retrieve a token's vector.
+
+\textbf{Intuition:}
+Imagine an index card box. One-hot encoding is like creating a card divider where only one specific tab is pushed up (meaning ``this is the token''). We use this one-hot vector to ``select'' a single row from a giant table of vectors (the embedding matrix). Since the one-hot vector has a $1$ at the token's index and $0$ everywhere else, multiplying the one-hot vector by the embedding matrix selects exactly that row.
+
+\textbf{Formal Definition:}
+Given a vocabulary of size $V$, a token index $k \in \{0, \dots, V-1\}$ is represented as a one-hot vector $x \in \mathbb{R}^{1 \times V}$ where:
+\begin{equation}
+x_i = \begin{cases} 1 & \text{if } i = k \\ 0 & \text{if } i \neq k \end{cases}
+\end{equation}
+The embedding weight matrix is $W_e \in \mathbb{R}^{V \times d}$, where $d$ is embedding dimension. The retrieved embedding vector $e \in \mathbb{R}^{1 \times d}$ is computed via the vector-matrix multiplication:
+\begin{equation}
+e = x W_e
+\end{equation}
+
+\subsection*{Solved Step-by-Step Example}
+Let our vocabulary be $V = [\text{``AI''}, \text{``is''}, \text{``fun''}]$. The embedding weight matrix $W_e \in \mathbb{R}^{3 \times d}$ where $d=2$ is:
+\begin{equation*}
+W_e = \begin{bmatrix} 0.1 & -0.5 \\ 0.8 & 0.3 \\ -0.2 & 0.9 \end{bmatrix}
+\end{equation*}
+We want to represent the token ``is'' (index 1) as a one-hot vector and compute its embedding vector:
+\begin{enumerate}
+    \item The one-hot row vector for index 1 is:
+    \begin{equation*}
+    x = [0, 1, 0]
+    \end{equation*}
+    \item Multiply $x$ by $W_e$:
+    \begin{align*}
+    e_0 &= (x_0 \cdot W_{0,0}) + (x_1 \cdot W_{1,0}) + (x_2 \cdot W_{2,0}) = (0 \times 0.1) + (1 \times 0.8) + (0 \times -0.2) = 0.8 \\
+    e_1 &= (x_0 \cdot W_{0,1}) + (x_1 \cdot W_{1,1}) + (x_2 \cdot W_{2,1}) = (0 \times -0.5) + (1 \times 0.3) + (0 \times 0.9) = 0.3
+    \end{align*}
+    This yields:
+    \begin{equation}
+    e = x W_e = [0.8, 0.3]
+    \end{equation}
+\end{enumerate}
+Notice this matches row 1 of the embedding matrix.
+
+\subsection*{Why It Matters}
+\begin{itemize}
+    \item \textbf{Model Inputs:} Mapping input token IDs to hidden states (which we study in Chapter 4).
+    \item \textbf{Model Outputs (LM Head):} The reverse lookup: we take the final hidden state vector and multiply it by the transposed embedding matrix to get a vector of vocabulary logits (raw scores), which are then converted to probabilities using Softmax.
+\end{itemize}
+
+\textbf{Implementation Lens:}
+While one-hot vector multiplication is mathematically correct, it is highly inefficient to store vectors of zeros or perform multiplications by zero in practice. In libraries like PyTorch, we bypass the multiplication entirely using \texttt{nn.Embedding(V, d)}, which performs a direct $O(1)$ memory index lookup: \texttt{embedding\_matrix[k]}.
+
+\textbf{Common Confusions \& Beginner Pitfalls:}
+\begin{itemize}
+    \item \textbf{Memory Waste:} Do not store one-hot vectors. A sentence of 1,000 tokens with a 50,000 vocab would require storing 50 million values (mostly zeros). Instead, represent sequences as lists of integers.
+    \item \textbf{Gradient Updates:} If lookup is just indexing, how do we train the embedding matrix? Backpropagation treats indexing as routing the output gradients directly to the selected row of $W_e$, leaving other rows unchanged (which we study in Chapter 8).
+\end{itemize}
+
+\textbf{Summary:}
+One-hot encoding represents a token index as a sparse vector of zeros and a single one. Multiplying this vector by the embedding matrix retrieves the dense semantic vector for that token.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Write the one-hot representation for ``fun'' (index 2) and perform the vector-matrix lookup $x W_e$ step-by-step.
+    \item If the embedding matrix has dimensions $V \times d$, what is the dimension of the resulting vector?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 6: Token Similarity via Cosine Distance}
+
+\subsection*{Concept}
+
+\textbf{Problem Statement:}
+Once we have mapped tokens to dense vectors, how does the model know if two tokens have similar meanings? We need a mathematical metric that measures how close two vectors are in embedding space. Simple Euclidean distance (measuring the straight-line distance between vector tips) fails because it is sensitive to vector length; if a token is very common, its vector might grow long, making it look far from a similar but rare token.
+
+\textbf{Intuition:}
+Imagine pointing two flashlights in a dark room. The similarity of their beams depends on the *angle* between the two flashlights, not how bright they are (vector length). Cosine similarity measures this angle. If the vectors point in the exact same direction, the similarity is $1.0$ (angle is $0^\circ$). If they are perpendicular, the similarity is $0.0$ (angle is $90^\circ$). If they point in opposite directions, the similarity is $-1.0$ (angle is $180^\circ$).
+
+\textbf{Formal Definition:}
+Cosine similarity measures the cosine of the angle between two non-zero vectors. It isolates the directional similarity while ignoring differences in vector magnitudes:
+\begin{equation}
+\text{sim}(A, B) = \frac{A \cdot B}{\|A\| \|B\|} = \frac{\sum_{i} A_i B_i}{\sqrt{\sum_i A_i^2} \sqrt{\sum_i B_i^2}}
+\end{equation}
+The cosine distance is defined as $1 - \text{sim}(A, B)$.
+
+\subsection*{Solved Step-by-Step Example}
+Given two token vectors:
+\begin{itemize}
+    \item Vector $A = [3, 4]$ (representing ``cat'')
+    \item Vector $B = [4, 3]$ (representing ``dog'')
+\end{itemize}
+Calculate similarity:
+\begin{enumerate}
+    \item \textbf{Dot product $A \cdot B$:}
+    \begin{equation*}
+    A \cdot B = (A_0 \cdot B_0) + (A_1 \cdot B_1) = (3 \cdot 4) + (4 \cdot 3) = 12 + 12 = 24
+    \end{equation*}
+    \item \textbf{Magnitude $\|A\|$:}
+    \begin{equation*}
+    \|A\| = \sqrt{A_0^2 + A_1^2} = \sqrt{3^2 + 4^2} = \sqrt{9 + 16} = \sqrt{25} = 5
+    \end{equation*}
+    \item \textbf{Magnitude $\|B\|$:}
+    \begin{equation*}
+    \|B\| = \sqrt{B_0^2 + B_1^2} = \sqrt{4^2 + 3^2} = \sqrt{16 + 9} = \sqrt{25} = 5
+    \end{equation*}
+    \item \textbf{Compute similarity:}
+    \begin{equation}
+    \text{sim}(A, B) = \frac{24}{5 \cdot 5} = \frac{24}{25} = 0.96
+    \end{equation}
+    The similarity is $0.96$, indicating highly aligned vector directions.
+    \item \textbf{Compute cosine distance:}
+    \begin{equation*}
+    \text{dist}(A, B) = 1 - \text{sim}(A, B) = 1 - 0.96 = 0.04
+    \end{equation*}
+\end{enumerate}
+
+\subsection*{Why It Matters}
+\begin{itemize}
+    \item \textbf{Vector Databases:} Retrieval-Augmented Generation (RAG) pipelines use cosine similarity to search databases (like Pinecone, Milvus, or Chroma) to retrieve context documents that are semantically close to a user's prompt (which we study in Chapter 15).
+\end{itemize}
+
+\textbf{Implementation Lens:}
+In PyTorch, cosine similarity can be computed using \texttt{torch.nn.functional.cosine\_similarity(A, B, dim=-1)}. In production retrieval systems, calculating exact cosine similarities for millions of vectors is too slow; instead, we use Approximate Nearest Neighbors (ANN) indexes (such as HNSW or IVF) to search vector spaces in sub-millisecond times.
+
+\textbf{Common Confusions \& Beginner Pitfalls:}
+\begin{itemize}
+    \item \textbf{Similarity vs. Distance:} Beginners often swap the two. A similarity of $0.95$ corresponds to a distance of $0.05$. If you are sorting by similarity, you want the largest value; if you are sorting by distance, you want the smallest.
+    \item \textbf{Magnitude Ignorance:} Cosine similarity ignores vector length. If the model needs to know the difference between a high-intensity signal and a low-intensity signal, cosine similarity will hide this difference.
+\end{itemize}
+
+\textbf{Summary:}
+Cosine similarity measures the alignment of two vectors in space. It is calculated by dividing their dot product by the product of their magnitudes.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Find the cosine similarity between $A = [1, 0]$ and $B = [0, 1]$. What is the geometric angle between them?
+    \item Compute the cosine similarity and cosine distance between $C = [2, 2]$ and $D = [-2, -2]$.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 7: LLM Cost, Latency, and Budget Math}
+
+\subsection*{Concept}
+
+\textbf{Problem Statement:}
+When deploying generative models in real-world applications (like multi-agent systems), developers must design under strict budget and latency constraints. Models charge by the token, and generating text takes time. We need a mathematical model to estimate costs and latencies before scaling deployments.
+
+\textbf{Intuition:}
+Imagine sending packages. You pay a cheap rate for receiving mail (input tokens are cheap because the model processes them in parallel in one step) but a premium rate for sending mail (output tokens are expensive because the model must run its entire network for *every single token* it generates). The time to receive your first letter (Time-to-First-Token) is the overhead, while the rest depends on the postman's speed (generation throughput).
+
+\textbf{Formal Definition:}
+Given pricing variables $P_{\text{input}}$ and $P_{\text{output}}$ (prices per token) and speed parameters TTFT (Time-to-First-Token in seconds) and throughput $T$ (tokens per second):
+\begin{equation}
+\text{Cost} = (N_{\text{input}} \times P_{\text{input}}) + (N_{\text{output}} \times P_{\text{output}})
+\end{equation}
+\begin{equation}
+\text{Latency} = \text{TTFT} + \frac{N_{\text{output}}}{T}
+\end{equation}
+
+\subsection*{Solved Step-by-Step Example}
+\begin{itemize}
+    \item Input price: \$5.00 / Million tokens (\$0.000005/token)
+    \item Output price: \$15.00 / Million tokens (\$0.000015/token)
+    \item System prompt: 500 tokens. User query: 100 tokens. Output response: 400 tokens.
+    \item Speed parameters: TTFT = 0.2 s, Throughput = 50 tokens/second.
+\end{itemize}
+Calculate parameters:
+\begin{enumerate}
+    \item \textbf{Calculate total input tokens:}
+    \begin{equation*}
+    N_{\text{input}} = 500 + 100 = 600 \text{ tokens}
+    \end{equation*}
+    \item \textbf{Calculate input cost:}
+    \begin{equation*}
+    \text{Input cost} = 600 \times \$0.000005 = \$0.003
+    \end{equation*}
+    \item \textbf{Calculate output cost:}
+    \begin{equation*}
+    \text{Output cost} = 400 \times \$0.000015 = \$0.006
+    \end{equation*}
+    \item \textbf{Calculate total cost:}
+    \begin{equation*}
+    \text{Total cost} = \$0.003 + \$0.006 = \$0.009 \text{ (slightly under 1 cent)}
+    \end{equation*}
+    \item \textbf{Calculate generation time:}
+    \begin{equation*}
+    \text{Generation time} = \frac{400 \text{ tokens}}{50 \text{ tokens/second}} = 8.0 \text{ seconds}
+    \end{equation*}
+    \item \textbf{Calculate total latency:}
+    \begin{equation*}
+    \text{Total latency} = 0.2 + 8.0 = 8.2 \text{ seconds}
+    \end{equation*}
+\end{enumerate}
+
+\subsection*{Why It Matters}
+\begin{itemize}
+    \item \textbf{SaaS Engineering:} Budgeting API expenditures and estimating runtime profiles for chatbots and agents.
+\end{itemize}
+
+\textbf{Implementation Lens:}
+Gateways (like LiteLLM or LangChain) automatically parse LLM metadata packets (which contain token counts) to update cost metrics and alert developers if a query exceeds budget thresholds.
+
+\textbf{Common Confusions \& Beginner Pitfalls:}
+\begin{itemize}
+    \item \textbf{History Accumulation:} In chat interfaces, the entire chat history must be passed as input tokens on every turn. This means the input cost grows quadratically as the conversation lengthens.
+    \item \textbf{Throughput limits:} Beginners often assume prompt size affects generation throughput. Generation throughput is bottlenecked by hardware bandwidth, and remains constant regardless of prompt length; only the TTFT is affected by prompt size.
+\end{itemize}
+
+\textbf{Summary:}
+LLM costs are calculated by multiplying input and output token counts by their respective rates. Latency is the sum of TTFT and generation time.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item If the user prompt increases to 10,000 tokens (e.g. uploading a document), what is the input cost of this single query?
+    \item If you run a batch of 100 parallel queries, each with 10,000 input tokens and 500 output tokens, what is the total budget required?
+\end{enumerate}
+

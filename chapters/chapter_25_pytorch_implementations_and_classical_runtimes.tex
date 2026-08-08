@@ -1,0 +1,255 @@
+\chapter{PyTorch Implementations \& Classical Runtimes}
+
+This chapter connects our mathematical hand calculations with standard PyTorch implementation practices, using explicit, classical design steps.
+
+\section{The Classical 5-Step Pipeline: Model Training \& Inference}
+
+Here is a complete, structured PyTorch program that details the classical workflow for building, optimizing, training, and running inference on our textbook models.
+
+\begin{lstlisting}
+import torch
+import torch.nn as nn
+import torch.optim as optim
+
+# =====================================================================
+# STEP 1: DATA PREPARATION
+# =====================================================================
+# We prepare inputs (X) and targets (Y) as PyTorch Tensors.
+# Input: Batch size of 2, Sequence length of 2, Feature size of 2
+X = torch.tensor([[[1.0, 2.0], [-1.0, 0.0]], 
+                  [[0.5, 1.5], [-0.5, 0.5]]], dtype=torch.float32)
+# Target labels for optimization (dimension size 2)
+Y_target = torch.tensor([[[1.5, 3.5], [-2.0, -0.5]], 
+                         [[1.0, 2.5], [-1.0, 0.0]]], dtype=torch.float32)
+
+# =====================================================================
+# STEP 2: MODEL ARCHITECTURE DEFINITION
+# =====================================================================
+# We define a custom 1-Layer Transformer Block inheriting from nn.Module.
+class ToyTransformerBlock(nn.Module):
+    def __init__(self, d_model=2):
+        super(ToyTransformerBlock, self).__init__()
+        # Projections for Query, Key, and Value
+        self.W_q = nn.Linear(d_model, d_model, bias=False)
+        self.W_k = nn.Linear(d_model, d_model, bias=False)
+        self.W_v = nn.Linear(d_model, d_model, bias=False)
+        
+        # Layer normalizations
+        self.rms_norm1 = nn.RMSNorm(d_model, eps=1e-12)
+        self.rms_norm2 = nn.RMSNorm(d_model, eps=1e-12)
+        
+        # Feed-Forward Network (FFN)
+        self.ffn1 = nn.Linear(d_model, d_model, bias=False)
+        self.ffn2 = nn.Linear(d_model, d_model, bias=False)
+        self.relu = nn.ReLU()
+        
+    def forward(self, x):
+        # --- SUB-STEP A: ATTENTION BLOCK WITH PRE-RMSNORM ---
+        x_norm = self.rms_norm1(x)
+        Q = self.W_q(x_norm)
+        K = self.W_k(x_norm)
+        V = self.W_v(x_norm)
+        
+        # Calculate raw dot-product similarity logits
+        scores = torch.matmul(Q, K.transpose(-2, -1)) / (Q.shape[-1] ** 0.5)
+        # Apply Softmax to find attention weights
+        attn_weights = torch.softmax(scores, dim=-1)
+        # Aggregate values
+        attn_out = torch.matmul(attn_weights, V)
+        # Residual addition
+        x_mid = x + attn_out
+        
+        # --- SUB-STEP B: FEED-FORWARD BLOCK WITH PRE-RMSNORM ---
+        x_mid_norm = self.rms_norm2(x_mid)
+        ffn_out = self.ffn2(self.relu(self.ffn1(x_mid_norm)))
+        # Final residual addition
+        y_pred = x_mid + ffn_out
+        return y_pred
+
+# Initialize the model instance
+model = ToyTransformerBlock(d_model=2)
+
+# =====================================================================
+# STEP 3: OPTIMIZATION SETUP
+# =====================================================================
+# Define the loss criterion (Mean Squared Error) and the optimizer (SGD)
+criterion = nn.MSELoss()
+optimizer = optim.SGD(model.parameters(), lr=0.01)
+
+# =====================================================================
+# STEP 4: THE CLASSICAL TRAINING LOOP
+# =====================================================================
+model.train()  # Put model in training mode (activates Dropout/BatchNorm)
+epochs = 3
+
+print("--- Starting Classical Training Loop ---")
+for epoch in range(epochs):
+    # 4A. Zero the parameter gradients to prevent accumulation
+    optimizer.zero_grad()
+    
+    # 4B. Run the forward pass to get predictions
+    predictions = model(X)
+    
+    # 4C. Calculate the loss divergence
+    loss = criterion(predictions, Y_target)
+    
+    # 4D. Perform backpropagation to calculate parameter gradients
+    loss.backward()
+    
+    # 4E. Update model parameters via gradient descent
+    optimizer.step()
+    
+    print(f"Epoch {epoch+1}/{epochs} - Loss: {loss.item():.4f}")
+
+# =====================================================================
+# STEP 5: THE CLASSICAL INFERENCE/EVALUATION LOOP
+# =====================================================================
+model.eval()  # Put model in evaluation mode (deactivates Dropout/BatchNorm)
+
+# Disable gradient calculation for memory efficiency and safety during inference
+with torch.no_grad():
+    inference_input = torch.tensor([[[1.0, 2.0], [-1.0, 0.0]]], dtype=torch.float32)
+    predictions_eval = model(inference_input)
+    print("\n--- Inference Output ---")
+    print(predictions_eval)
+\end{lstlisting}
+
+\newpage
+
+\section{Custom LoRA Layer (`LoRALinear`)}
+
+Below is the classical implementation step showing how we freeze the base weight matrix and add trainable low-rank adapters ($A$ and $B$) using a custom parameter class:
+
+\begin{lstlisting}
+class LoRALinear(nn.Module):
+    def __init__(self, in_features, out_features, rank=1, alpha=2.0):
+        super(LoRALinear, self).__init__()
+        # Base weight matrix (representing our frozen pre-trained model)
+        self.base_weight = nn.Parameter(torch.randn(out_features, in_features))
+        self.base_weight.requires_grad = False  # Freeze!
+        
+        # Low-rank adapters
+        self.lora_A = nn.Parameter(torch.randn(rank, in_features))  # Shape: r x d
+        self.lora_B = nn.Parameter(torch.zeros(out_features, rank)) # Shape: d x r
+        
+        self.scale = alpha / rank
+        
+    def forward(self, x):
+        # Standard projection: x @ W0^T
+        base_out = torch.matmul(x, self.base_weight.t())
+        # LoRA projection: x @ A^T @ B^T
+        lora_out = torch.matmul(torch.matmul(x, self.lora_A.t()), self.lora_B.t())
+        
+        # Merge outputs
+        return base_out + self.scale * lora_out
+\end{lstlisting}
+
+\section{Self-Distillation Loss Function}
+
+This script illustrates the implementation of a temperature-scaled combined distillation loss:
+
+\begin{lstlisting}
+def self_distillation_loss(z_student, z_teacher, y_hard, alpha=0.5, T=2.0):
+    # 1. Classical Hard Loss (T=1)
+    loss_ce = F.cross_entropy(z_student, y_hard)
+    
+    # 2. Soft-target Probability Distributions
+    p_teacher = F.softmax(z_teacher / T, dim=-1)
+    # PyTorch's kl_div expects log-probabilities for the input argument
+    log_p_student = F.log_softmax(z_student / T, dim=-1)
+    
+    # 3. Soft KL Divergence Loss
+    loss_kl = F.kl_div(log_p_student, p_teacher, reduction='batchmean')
+    
+    # 4. Scale and sum combined loss (multiply by T^2 to scale gradients)
+    loss_total = (1 - alpha) * loss_ce + alpha * (T ** 2) * loss_kl
+    return loss_total
+\end{lstlisting}
+
+\section{Mamba Selective Scan Recurrence}
+
+This code translates the sequential selective SSM recurrence from Exercise 41 into tensor iterations:
+
+\begin{lstlisting}
+def mamba_selective_recurrence(x, h_prev, A_fixed, W_delta, W_B, W_C):
+    # Predict step-specific parameters from input x
+    delta = torch.softplus(torch.matmul(x, W_delta))
+    B = torch.matmul(x, W_B)
+    C = torch.matmul(x, W_C)
+    
+    # Discretize continuous-time variables (ZOH)
+    A_bar = torch.exp(delta * A_fixed)
+    B_bar = delta * B
+    
+    # Compute next state
+    h_next = A_bar * h_prev + B_bar * x
+    # Compute output projection
+    y = torch.matmul(C, h_next)
+    return h_next, y
+\end{lstlisting}
+
+\section{Tensor Shape Debugging Guide}
+
+When converting mathematical models to PyTorch code, shape mismatch errors are the most common source of bugs. Below, we walk through how to diagnose and resolve the three most common PyTorch shape errors.
+
+\subsection*{1. Matrix Multiplication Shape Mismatches}
+\textbf{The Error:}
+\begin{verbatim}
+RuntimeError: mat1 and mat2 shapes cannot be multiplied (2x2 and 3x2)
+\end{verbatim}
+\textbf{The Cause:}
+In matrix multiplication $C = A B$, the inner dimensions must match: $A \in \mathbb{R}^{M \times N}$ and $B \in \mathbb{R}^{N \times P} \implies C \in \mathbb{R}^{M \times P}$. The error indicates you are trying to multiply a $2 \times 2$ matrix by a $3 \times 2$ matrix; the inner dimensions ($2$ and $3$) do not align.
+\textbf{The Fix:}
+\begin{itemize}
+    \item Check the dimension of the weights of the Linear layers: \texttt{nn.Linear(in\_features, out\_features)} represents a weight matrix of shape \texttt{(out\_features, in\_features)}.
+    \item Transpose the second matrix: if $B$ is of shape $3 \times 2$ and you need it to be $2 \times 3$, call \texttt{B.t()} or \texttt{B.transpose(0, 1)}.
+\end{itemize}
+
+\subsection*{2. Dimension Out of Range}
+\textbf{The Error:}
+\begin{verbatim}
+RuntimeError: Dimension out of range (expected to be in range of [-2, 1], but got 2)
+\end{verbatim}
+\textbf{The Cause:}
+This error occurs when you apply a tensor operation (like \texttt{torch.softmax} or \texttt{torch.sum}) along an axis (dimension) that does not exist in the tensor. For example, if a tensor $x$ has shape \texttt{(batch\_size, seq\_len)} (2 dimensions: index 0 and 1), calling \texttt{torch.softmax(x, dim=2)} throws this error because dim 2 is out of bounds.
+\textbf{The Fix:}
+Always print shapes using \texttt{print(tensor.shape)} before performing dimensional reductions. Use \texttt{dim=-1} to refer to the last dimension, which is safer.
+
+\subsection*{3. View Shape and Contiguity Mismatches}
+\textbf{The Error:}
+\begin{verbatim}
+RuntimeError: view size is not compatible with input tensor's size and stride 
+(at least one dimension spans across two contiguous ones).
+\end{verbatim}
+\textbf{The Cause:}
+This occurs when you attempt to call \texttt{.view()} on a tensor that has been transposed or permuted. Transposing does not copy data; it merely changes metadata (strides) to read elements differently, making the memory layout non-contiguous.
+\textbf{The Fix:}
+Call \texttt{.contiguous()} before calling \texttt{.view()}:
+\begin{lstlisting}
+y = y.transpose(1, 2).contiguous().view(B, T, C)
+\end{lstlisting}
+
+\newpage
+
+\section{Exercise 110: Tensor Shape Debugging and view operations}
+
+\subsection*{Concept}
+In PyTorch, we frequently reshape tensors to align them for batch matrix multiplications. The \texttt{.view()} operation changes the shape of a tensor without copying data, but requires that the memory layout is contiguous. Swapping dimensions via \texttt{.transpose()} or \texttt{.permute()} makes the tensor non-contiguous, meaning a call to \texttt{.view()} will throw a runtime error unless \texttt{.contiguous()} is called first.
+
+\subsection*{Why It Matters}
+When writing custom attention layers or MLP blocks, shape errors are the most common source of bugs. Tracing shape transformations by hand and understanding contiguity is essential to design code that maps exactly to the mathematical tensor shapes.
+
+\subsection*{Solved Step-by-Step Example}
+Let a tensor \texttt{x} have shape \texttt{(2, 4, 3)}. We permute its dimensions to shape \texttt{(2, 3, 4)} via \texttt{x.permute(0, 2, 1)}.
+\begin{enumerate}
+    \item \textbf{New Shape}: \texttt{(2, 3, 4)}.
+    \item \textbf{Reshaping to 2D}: We want to flatten the last two dimensions to obtain a 2D tensor of shape \texttt{(6, 4)}. Calling \texttt{x.view(6, 4)} directly fails with:
+    \texttt{RuntimeError: view size is not compatible with input tensor's size and stride}.
+    \item \textbf{The Fix}: We must call \texttt{x.contiguous().view(6, 4)} which re-allocates the elements in contiguous memory.
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item A tensor \texttt{X} has shape \texttt{(Batch=4, Seq=8, Embed=16)}. If we transpose the first two dimensions via \texttt{X.transpose(0, 1)}, what is the shape of the output tensor? If we then want to reshape it to a 2D matrix of shape \texttt{(32, 16)}, write the exact PyTorch syntax required.
+    \item Explain why calling \texttt{.reshape()} in PyTorch usually succeeds where \texttt{.view()} fails, and what the performance trade-off is.
+\end{enumerate}

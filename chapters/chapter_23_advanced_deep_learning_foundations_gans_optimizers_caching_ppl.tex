@@ -1,0 +1,587 @@
+\chapter{Advanced Deep Learning Foundations (GANs, Optimizers, Caching, PPL)}
+
+This chapter bridges the textbook with standard academic literature, exploring the mathematical formulations of model optimization, generation caching, validation metrics, and competitive training frameworks.
+
+\section*{System Landscape: The Production Pipeline}
+To move models from research prototypes to production-grade applications, we must solve optimization and latency bottlenecks. 
+The production pipeline follows a structured path:
+\begin{enumerate}
+    \item **Training Optimization:** Optimizers like Adam leverage momentum and squared gradient tracking to stabilize updates, while schedules like Linear Warmup prevent model divergence.
+    \item **Inference Acceleration:** KV Caching preserves key-value matrices in DRAM, allowing high-throughput autoregressive generation by avoiding redundant recalculations.
+    \item **Evaluation \& Metrics:** Perplexity quantifies model certainty, while adversarial training (GANs) leverages competitive networks to refine generative realism.
+\end{enumerate}
+
+\subsection*{Architectural Curiosities \& Design "Why"}
+\begin{itemize}
+    \item \textbf{Why does KV Caching require massive GPU VRAM?}
+    While KV Caching speeds up inference by reducing FLOPs from $O(T^2)$ to $O(T)$, it creates a severe **memory bottleneck**. For a Llama-3-70B model with a batch size of 32 and a context length of 8192 tokens, the KV Cache requires storing:
+    $$2 \text{ (keys and values)} \times 80 \text{ (layers)} \times 8 \text{ (KV heads)} \times 128 \text{ (head dim)} \times 8192 \text{ (context)} \times 32 \text{ (batch)} \times 2 \text{ (bytes/float16)} \approx 85 \text{ GB of VRAM}$$
+    Thus, serving LLMs is often constrained by memory capacity (VRAM) rather than computation speed (FLOPs).
+    \item \textbf{Why do we bias-correct moments in Adam?}
+    In early steps of optimization ($t \to 1$), the running averages $m_t$ and $v_t$ are initialized to zero. Without bias correction, these estimates are heavily biased towards zero, leading to tiny, ineffective updates. Dividing by $(1 - \beta_1^t)$ and $(1 - \beta_2^t)$ scales early updates up, correcting the initialization bias.
+    \item \textbf{Why do Hessian Eigenvalues govern LLM Training Stability?}
+    During training, the loss landscape is represented by the Hessian matrix of second-order derivatives. The largest eigenvalue of the Hessian, $\lambda_{\text{max}}(H)$, measures the maximum sharpness of the loss landscape. If $\lambda_{\text{max}}(H) > \frac{2}{\eta}$ (where $\eta$ is the learning rate), standard gradient descent becomes unstable, causing the updates to overshoot the valley and explode, triggering a \textbf{loss spike}. AdamW stabilizes training by scaling down updates along directions of high curvature (large eigenvalues).
+\end{itemize}
+
+\subsection*{Black Box Pathology: Out of Memory (OOM)}
+If the batch size or context window exceeds hardware capacity during inference, the KV Cache growth overflows the GPU memory, triggering a fatal **CUDA Out of Memory (OOM)** crash. Modern engines resolve this using techniques like **PagedAttention**, which dynamically partitions the KV Cache memory into non-contiguous blocks (similar to virtual memory in operating systems) to eliminate fragmentation.
+
+\subsection*{System Assembly Step: From Math to Code}
+The optimization and caching math translates directly to standard ML pipelines:
+\begin{itemize}
+    \item KV caching corresponds to state tracking in inference engines: \texttt{past\_key\_values} tensors passed between generation steps in HuggingFace or vLLM.
+    \item Parameter updates correspond to calling \texttt{optimizer.step()} using PyTorch's native \texttt{AdamW} class.
+\end{itemize}
+
+\section{Exercise 61: Autoregressive KV Cache Generation Step}
+
+\subsection*{Concept}
+During autoregressive generation, calculating self-attention over the entire sequence at each step is redundant. Keys and values of past tokens do not change. By caching key ($K_{<t}$) and value ($V_{<t}$) representations, we only project the *new query* $q_t \in \mathbb{R}^{1 \times d_{\text{head}}}$, *new key* $k_t \in \mathbb{R}^{1 \times d_{\text{head}}}$, and *new value* $v_t \in \mathbb{R}^{1 \times d_{\text{head}}}$ at time step $t$. We append them to the cache:
+\begin{equation}
+K_{\le t} = \begin{bmatrix} K_{<t} \\ k_t \end{bmatrix}, \quad V_{\le t} = \begin{bmatrix} V_{<t} \\ v_t \end{bmatrix}
+\end{equation}
+The attention output for token $t$ is then:
+\begin{equation}
+\text{attn}_t = \text{Softmax}\left( \frac{q_t K_{\le t}^T}{\sqrt{d_{\text{head}}}} \right) V_{\le t}
+\end{equation}
+
+\subsection*{Why It Matters}
+KV Caching reduces sequence generation complexity from quadratic $O(L^2)$ to linear $O(L)$ at inference time, enabling real-time LLM runtimes (like vLLM) to achieve high throughput.
+
+\subsection*{Solved Step-by-Step Example}
+We trace step $t=2$ (the third token) with head dimension $d_{\text{head}} = 2$.
+Existing Key cache (tokens 0 and 1): $K_{<2} = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 2.0 \end{bmatrix}$.
+Existing Value cache: $V_{<2} = \begin{bmatrix} 2.0 & 1.0 \\ 1.0 & 0.0 \end{bmatrix}$.
+New projections at position $t=2$: $q_2 = [1.0, 1.0]$, $k_2 = [1.0, -1.0]$, $v_2 = [0.0, 2.0]$.
+Useful value: $\sqrt{2} \approx 1.4142$. Exponentials: $e^{0.7071} \approx 2.028$, $e^{1.4142} \approx 4.113$, $e^0 = 1.0$. Sum = $7.141$.
+\begin{enumerate}
+    \item **Update caches:**
+    \begin{equation*}
+    K_{\le 2} = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 2.0 \\ 1.0 & -1.0 \end{bmatrix}, \quad V_{\le 2} = \begin{bmatrix} 2.0 & 1.0 \\ 1.0 & 0.0 \\ 0.0 & 2.0 \end{bmatrix}
+    \end{equation*}
+    \item **Calculate attention logits $S_2 = q_2 K_{\le 2}^T$:**
+    \begin{equation*}
+    S_2 = [1.0, 1.0] \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 2.0 \\ 1.0 & -1.0 \end{bmatrix}^T = [1.0, 1.0] \begin{bmatrix} 1.0 & 0.0 & 1.0 \\ 0.0 & 2.0 & -1.0 \end{bmatrix} = [1.0, 2.0, 0.0]
+    \end{equation*}
+    \item **Scale by $1/\sqrt{2}$:**
+    \begin{equation*}
+    S_{\text{scaled}} = \frac{[1.0, 2.0, 0.0]}{1.4142} \approx [0.7071, 1.4142, 0.0]
+    \end{equation*}
+    \item **Apply Softmax:**
+    \begin{itemize}
+        \item Probabilities: $A_{2} = [2.028/7.141, 4.113/7.141, 1.0/7.141] \approx [0.2840, 0.5760, 0.1400]$.
+    \end{itemize}
+    \item **Aggregate values to find the output vector $O_2 = A_2 V_{\le 2}$:**
+    \begin{equation}
+    O_2 = 0.2840 \cdot [2.0, 1.0] + 0.5760 \cdot [1.0, 0.0] + 0.1400 \cdot [0.0, 2.0] = [1.1440, 0.5640]
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Real-World Bridge: Preventing the $O(T^2)$ Attention Bottleneck}
+Without a KV cache, if you write a 1000-token prompt and generate token 1001, the model must calculate attention Query-Key scores for all 1001 tokens from scratch, which takes $O(T^2)$ time. For token 1002, it repeats this for all 1002 tokens. With a KV cache, we store the Key and Value vectors of the first 1000 tokens in GPU memory. When generating token 1001, we only compute $Q$ for the new token and multiply it by the cached $K$ and $V$, reducing the computation from a massive redundant matrix multiplication to a single, fast vector-matrix dot product. This keeps the response latency flat and fast (milliseconds per token) even as the conversation grows.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the attention output vector $O_2$ if the query changes to $q_2 = [0.0, 1.0]$ under the same weights and caches.
+    \item Explain the trade-off between KV cache memory usage (DRAM) and computation speed (FLOPS).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 62: Adam Optimizer Parameter Update}
+
+\subsection*{Concept}
+Adam tracks the moving averages of past gradients (first moment $m_t$) and squared gradients (second moment $v_t$):
+\begin{equation}
+m_t = \beta_1 m_{t-1} + (1-\beta_1) g_t, \quad v_t = \beta_2 v_{t-1} + (1-\beta_2) g_t^2
+\end{equation}
+To correct the initialization bias towards zero in early steps, we calculate bias-corrected moments:
+\begin{equation}
+\hat{m}_t = \frac{m_t}{1 - \beta_1^t}, \quad \hat{v}_t = \frac{v_t}{1 - \beta_2^t}
+\end{equation}
+The parameter update is:
+\begin{equation}
+\theta_t = \theta_{t-1} - \frac{\eta}{\sqrt{\hat{v}_t} + \epsilon} \hat{m}_t
+\end{equation}
+
+\subsection*{Why It Matters}
+Adam acts as an adaptive learning rate optimizer. It scales updates inversely by the standard deviation of historical gradients, helping parameters converge steadily across sparse and dense features.
+
+\subsection*{Solved Step-by-Step Example}
+We trace step $t=1$ for a single parameter weight $\theta_0 = 1.5$.
+Given momentum states $m_0 = 0$, $v_0 = 0$, and current gradient $g_1 = 0.6$.
+Hyperparameters: $\beta_1 = 0.9$, $\beta_2 = 0.999$, learning rate $\eta = 0.1$, division stability $\epsilon = 1e-8$.
+\begin{enumerate}
+    \item **Calculate moments:**
+    \begin{itemize}
+        \item $m_1 = 0.9(0.0) + (1-0.9)(0.6) = 0.06$
+        \item $v_1 = 0.999(0.0) + (1-0.999)(0.6^2) = 0.001(0.36) = 0.00036$
+    \end{itemize}
+    \item **Compute bias corrections:**
+    \begin{equation*}
+    \hat{m}_1 = \frac{0.06}{1 - 0.9^1} = \frac{0.06}{0.1} = 0.6, \quad \hat{v}_1 = \frac{0.00036}{1 - 0.999^1} = \frac{0.00036}{0.001} = 0.36
+    \end{equation*}
+    \item **Update parameter $\theta_1$:**
+    \begin{equation}
+    \theta_1 = 1.5 - \frac{0.1}{\sqrt{0.36} + 1e-8} (0.6) = 1.5 - \frac{0.1}{0.6} (0.6) = 1.5 - 0.1 = 1.4
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate the parameter update $\theta_1$ if the first gradient is negative $g_1 = -0.4$ under the same hyperparameters.
+    \item Discuss the difference between Adam and AdamW (decoupled weight decay).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 62A: Linear Warmup Learning Rate Schedule}
+
+\subsection*{Concept}
+In early stages of training, a model's weights are initialized randomly, and the gradients are highly unstable. Taking large gradient steps immediately can cause the model to diverge. To prevent this, we use a **Linear Warmup schedule**, which starts with a tiny learning rate and increases it linearly over $T_{\text{warmup}}$ steps up to a peak learning rate $\eta_{\text{max}}$.
+For step $t \le T_{\text{warmup}}$, the learning rate is calculated as:
+\begin{equation}
+\eta_t = \eta_{\text{max}} \cdot \frac{t}{T_{\text{warmup}}}
+\end{equation}
+
+\subsection*{Why It Matters}
+Linear warmup is a crucial optimization strategy used in Transformer training (e.g. BERT, GPT) to stabilize early learning, allowing the model to adapt its parameters smoothly before taking larger steps.
+
+\subsection*{Solved Step-by-Step Example}
+Given peak learning rate $\eta_{\text{max}} = 0.01$ and warmup steps $T_{\text{warmup}} = 4$.
+Let us compute the learning rate for steps $t = 1, 2, 3, 4$:
+\begin{enumerate}
+    \item **Step $t=1$:**
+    \begin{equation*}
+    \eta_1 = 0.01 \times \frac{1}{4} = 0.0025
+    \end{equation*}
+    \item **Step $t=2$:**
+    \begin{equation*}
+    \eta_2 = 0.01 \times \frac{2}{4} = 0.0050
+    \end{equation*}
+    \item **Step $t=3$:**
+    \begin{equation*}
+    \eta_3 = 0.01 \times \frac{3}{4} = 0.0075
+    \end{equation*}
+    \item **Step $t=4$:**
+    \begin{equation*}
+    \eta_4 = 0.01 \times \frac{4}{4} = 0.0100
+    \end{equation*}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Suppose the peak learning rate is $\eta_{\text{max}} = 0.0003$ and the warmup steps are $T_{\text{warmup}} = 3$. Calculate the learning rate for steps $t=1, 2, 3$.
+    \item Why does starting with a small learning rate prevent model divergence in early training steps?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 63: Language Model Perplexity (PPL)}
+
+\subsection*{Concept}
+Perplexity measures how well a probability model predicts a sample. For a sequence of tokens with cross-entropy loss $L_{\text{CE}}$, perplexity is defined as:
+\begin{equation}
+\text{PPL} = e^{L_{\text{CE}}}
+\end{equation}
+
+\subsection*{Why It Matters}
+Perplexity denotes the size of the vocabulary from which the model would have to choose randomly to match the performance. Lower perplexity means the model is more confident in its generated sequences.
+
+\subsection*{Intuition Check}
+Perplexity measures how "confused" a model is when guessing the next token. It represents the **equivalent number of sides of a fair die** that the model is trying to choose from. 
+\begin{itemize}
+    \item If the model's perplexity is $1.0$, it is 100% certain of the next token (a 1-sided die).
+    \item If the perplexity is $50$, the model's uncertainty is equivalent to having to guess the next word by rolling a 50-sided die. A lower perplexity means the model is more confident and accurate.
+\end{itemize}
+
+\subsection*{Solved Step-by-Step Example}
+A language model is evaluated on a sequence and obtains a cross-entropy loss $L_{\text{CE}} = 1.3863$.
+Useful value: $e^{1.3863} \approx 4.0$.
+\begin{enumerate}
+    \item Compute perplexity:
+    \begin{equation}
+    \text{PPL} = e^{1.3863} \approx 4.0
+    \end{equation}
+\end{enumerate}
+The model has a perplexity of 4.0, meaning it is as confused at this token choice as a uniform selection over a dictionary of 4 tokens.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Find the perplexity of a model that generates a sequence with a perfect cross-entropy loss of $0.0$. Explain what this represents.
+    \item Compute the perplexity of a model if $L_{\text{CE}} = 2.3026$. (Hint: $e^{2.3026} \approx 10.0$).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 64: Generative Adversarial Network (GAN) Minimax Loss}
+
+\subsection*{Concept}
+A GAN trains a Generator $G$ to create realistic samples from noise vector $z$, and a Discriminator $D$ to identify fake samples from real dataset inputs $x$:
+\begin{equation}
+\min_G \max_D V(D,G) = \mathbb{E}_{x \sim p_{\text{data}}}[\ln D(x)] + \mathbb{E}_{z \sim p_z}[\ln(1 - D(G(z)))]
+\end{equation}
+For a single training pair consisting of one real sample $x$ and one generated sample $G(z)$:
+\begin{equation}
+L_D = -\ln D(x) - \ln(1 - D(G(z))), \quad L_G = -\ln D(G(z))
+\end{equation}
+
+\subsection*{Why It Matters}
+GANs model adversarial training dynamics. Tracking their losses shows how feedback updates the Generator parameters to resemble training data without direct targets.
+
+\subsection*{Solved Step-by-Step Example}
+Given predictions:
+\begin{itemize}
+    \item Discriminator probability for real sample: $D(x) = 0.8$
+    \item Discriminator probability for fake sample: $D(G(z)) = 0.3$
+\end{itemize}
+Approximations: $\ln(0.8) \approx -0.2231$, $\ln(0.7) \approx -0.3567$, $\ln(0.3) \approx -1.2040$.
+Calculate losses:
+\begin{enumerate}
+    \item **Calculate Discriminator Loss $L_D$:**
+    \begin{itemize}
+        \item Real penalty: $-\ln(0.8) \approx 0.2231$
+        \item Fake penalty: $-\ln(1 - 0.3) = -\ln(0.7) \approx 0.3567$
+        \item Total: $L_D = 0.2231 + 0.3567 = 0.5798$
+    \end{itemize}
+    \item **Calculate Generator Loss $L_G$:**
+    \begin{equation}
+    L_G = -\ln(D(G(z))) = -\ln(0.3) \approx 1.2040
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute $L_D$ and $L_G$ if the Generator produces a perfect fake that fools the Discriminator completely: $D(G(z)) = 0.9$. (Hint: $\ln(0.1) \approx -2.3026$, $\ln(0.9) \approx -0.1054$).
+    \item Explain the vanishing gradient issue for the Generator if we use the minimax formulation $\ln(1 - D(G(z)))$ instead of the non-saturating formulation $-\ln D(G(z))$ in early training steps.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 65: 2D Convolution (U-Net Backbone)}
+
+\subsection*{Concept}
+Given an input matrix $X \in \mathbb{R}^{H \times W}$ and a kernel filter $W \in \mathbb{R}^{K \times K}$, the output $Y$ is computed by sliding the kernel over the input. For a cell $(i, j)$ at stride $s$:
+\begin{equation}
+Y_{i,j} = \sum_{m=0}^{K-1} \sum_{n=0}^{K-1} X_{i \cdot s + m, j \cdot s + n} W_{m,n} + b
+\end{equation}
+Zero-padding $p$ adds borders of zeros around the input $X$ prior to convolution.
+
+\subsection*{Why It Matters}
+Diffusion models (like Stable Diffusion) use a U-Net architecture built from stacked 2D convolutional layers to extract spatial representations and denoise image latents step-by-step.
+
+\subsection*{Solved Step-by-Step Example}
+We trace a convolution on input $X \in \mathbb{R}^{3 \times 3}$ with kernel $W \in \mathbb{R}^{2 \times 2}$ (padding $p=0$, stride $s=1$, and bias $b=0.5$):
+\begin{equation*}
+X = \begin{bmatrix} 1.0 & 2.0 & 0.0 \\ 0.0 & 1.0 & 1.0 \\ 2.0 & 0.0 & 3.0 \end{bmatrix}, \quad W = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & -1.0 \end{bmatrix}
+\end{equation*}
+Output size is $((3 - 2 + 2(0))/1) + 1 = 2 \times 2$.
+\begin{enumerate}
+    \item **Calculate output cell (0,0):**
+    Slide filter over top-left $2 \times 2$ patch:
+    \begin{equation*}
+    Y_{0,0} = (1.0 \cdot 1.0) + (2.0 \cdot 0.0) + (0.0 \cdot 0.0) + (1.0 \cdot -1.0) + 0.5 = 1.0 - 1.0 + 0.5 = 0.5
+    \end{equation*}
+    \item **Calculate output cell (0,1):**
+    Slide filter over top-right $2 \times 2$ patch:
+    \begin{equation*}
+    Y_{0,1} = (2.0 \cdot 1.0) + (0.0 \cdot 0.0) + (1.0 \cdot 0.0) + (1.0 \cdot -1.0) + 0.5 = 2.0 - 1.0 + 0.5 = 1.5
+    \end{equation*}
+    \item **Calculate output cell (1,0):**
+    Slide filter over bottom-left $2 \times 2$ patch:
+    \begin{equation*}
+    Y_{1,0} = (0.0 \cdot 1.0) + (1.0 \cdot 0.0) + (2.0 \cdot 0.0) + (0.0 \cdot -1.0) + 0.5 = 0.5
+    \end{equation*}
+    \item **Calculate output cell (1,1):**
+    Slide filter over bottom-right $2 \times 2$ patch:
+    \begin{equation*}
+    Y_{1,1} = (1.0 \cdot 1.0) + (1.0 \cdot 0.0) + (0.0 \cdot 0.0) + (3.0 \cdot -1.0) + 0.5 = 1.0 - 3.0 + 0.5 = -1.5
+    \end{equation*}
+\end{enumerate}
+The output is $Y = \begin{bmatrix} 0.5 & 1.5 \\ 0.5 & -1.5 \end{bmatrix}$.
+
+\subsection*{Real-World Bridge: Denoising in Stable Diffusion's U-Net}
+Image generators like Stable Diffusion use a neural network backbone called a U-Net, which consists entirely of 2D convolutional layers. At every step of the reverse diffusion process, the U-Net takes the noisy pixel grid and slides multiple convolutional kernels (like the $3 \times 3$ matrix you calculated) over it to detect spatial features (edges, textures, shapes). The network uses these feature maps to predict and subtract the noise. The math you calculated is exactly how a computer extracts spatial meaning to guide a chaotic static grid into a clear photo.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Recalculate $Y$ under the same configuration if we add padding $p=1$ and stride $s=1$.
+    \item Write down the output size formula for a convolutional layer with input size $W$, filter size $K$, padding $p$, and stride $s$.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 66: Max Pooling and Downsampling}
+
+\subsection*{Concept}
+Max pooling slides a filter window of size $F \times F$ with stride $s$ across the input, returning the maximum value within each window.
+
+\subsection*{Why It Matters}
+Pooling layers compress spatial dimensions in neural networks, reducing memory footprint and providing translation invariance by focusing on local maximum activations.
+
+\subsection*{Solved Step-by-Step Example}
+We apply Max Pooling with window size $F=2$ and stride $s=2$ on the output of Exercise 65:
+\begin{equation*}
+Y = \begin{bmatrix} 0.5 & 1.5 \\ 0.5 & -1.5 \end{bmatrix}
+\end{equation*}
+The input is size $2 \times 2$, window size is $2 \times 2$, stride is $2$, yielding a $1 \times 1$ output:
+\begin{equation}
+Y_{\text{pool}} = \begin{bmatrix} \max(0.5, 1.5, 0.5, -1.5) \end{bmatrix} = \begin{bmatrix} 1.5 \end{bmatrix}
+\end{equation}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Trace the output of an Average Pooling layer with window size $F=2$, stride $s=2$ under the same input $Y$.
+    \item Discuss the key difference between pooling and strided convolutions for spatial downsampling.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 67: Vision Transformer (ViT) Patch Projection}
+
+\subsection*{Concept}
+To process images using standard sequence Transformers, we split a 2D image $I \in \mathbb{R}^{H \times W \times C}$ into $N = (H \cdot W)/P^2$ non-overlapping spatial patches of size $P \times P \times C$. Each patch is flattened into a 1D vector $x_n \in \mathbb{R}^{P^2 \cdot C}$ and projected to hidden embedding dimension $d$ using a linear projection layer $W_E \in \mathbb{R}^{d \times (P^2 \cdot C)}$:
+\begin{equation}
+z_n = W_E x_n
+\end{equation}
+
+\subsection*{Why It Matters}
+Patch projection is the gateway for all modern multimodal LLMs (like GPT-4o, Claude 3.5 Sonnet, and LLaMA-3.2 Vision), enabling them to process image features as if they were sequence tokens.
+
+\subsection*{Solved Step-by-Step Example}
+Given an image $I$ of size $H=4, W=2, C=1$, patch size $P=2$, and linear projection matrix $W_E \in \mathbb{R}^{2 \times 4}$ (embedding dimension $d=2$):
+\begin{equation*}
+I = \begin{bmatrix} 1.0 & 2.0 \\ 3.0 & 4.0 \\ \hline 0.0 & 1.0 \\ 1.0 & 0.0 \end{bmatrix}, \quad W_E = \begin{bmatrix} 1.0 & 0.0 & 0.0 & 0.0 \\ 0.0 & 0.0 & 1.0 & 0.0 \end{bmatrix}
+\end{equation*}
+The number of patches is $N = (4 \cdot 2)/2^2 = 2$.
+\begin{enumerate}
+    \item **Extract and flatten patch 1 (top $2 \times 2$):**
+    \begin{equation*}
+    \text{Patch}_1 = \begin{bmatrix} 1.0 & 2.0 \\ 3.0 & 4.0 \end{bmatrix} \implies x_1 = [1.0, 2.0, 3.0, 4.0]^T
+    \end{equation*}
+    \item **Extract and flatten patch 2 (bottom $2 \times 2$):**
+    \begin{equation*}
+    \text{Patch}_2 = \begin{bmatrix} 0.0 & 1.0 \\ 1.0 & 0.0 \end{bmatrix} \implies x_2 = [0.0, 1.0, 1.0, 0.0]^T
+    \end{equation*}
+    \item **Project patches:**
+    \begin{itemize}
+        \item $z_1 = W_E x_1 = \begin{bmatrix} 1.0 & 0.0 & 0.0 & 0.0 \\ 0.0 & 0.0 & 1.0 & 0.0 \end{bmatrix} \begin{bmatrix} 1.0 \\ 2.0 \\ 3.0 \\ 4.0 \end{bmatrix} = [1.0, 3.0]^T$
+        \item $z_2 = W_E x_2 = \begin{bmatrix} 1.0 & 0.0 & 0.0 & 0.0 \\ 0.0 & 0.0 & 1.0 & 0.0 \end{bmatrix} \begin{bmatrix} 0.0 \\ 1.0 \\ 1.0 \\ 0.0 \end{bmatrix} = [0.0, 1.0]^T$
+    \end{itemize}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the projected patch embeddings if we add a learnable patch bias $b_E = [0.5, -0.5]^T$ to the projection: $z_n = W_E x_n + b_E$.
+    \item Explain the purpose of appending a learnable \texttt{[CLS]} token embedding at the beginning of the projected patch sequence.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 68: Model Quantization (Symmetric vs. Asymmetric INT8)}
+
+\subsection*{Concept}
+Quantization maps floating-point numbers $x \in [x_{\text{min}}, x_{\text{max}}]$ to integer values $q \in [q_{\text{min}}, q_{\text{max}}]$:
+\begin{itemize}
+    \item **Asymmetric Quantization:** Maps the range using a scale $S$ and an integer zero-point $Z$:
+    \begin{equation}
+    S = \frac{x_{\text{max}} - x_{\text{min}}}{q_{\text{max}} - q_{\text{min}}}, \quad Z = \text{round}\left( \frac{-x_{\text{min}}}{S} \right) + q_{\text{min}}
+    \end{equation}
+    \begin{equation}
+    q = \text{round}\left( \frac{x}{S} \right) + Z
+    \end{equation}
+    \item **Symmetric Quantization:** Forces the zero-point $Z=0$, mapping zero to zero:
+    \begin{equation}
+    S = \frac{\max(|x_{\text{min}}|, |x_{\text{max}}|)}{q_{\text{max}}}, \quad q = \text{round}\left( \frac{x}{S} \right)
+    \end{equation}
+\end{itemize}
+
+\subsection*{Why It Matters}
+Quantization reduces the memory footprint of weights and activations by $4\times$ (from float32 to INT8), enabling larger models to run on resource-constrained deployment hardware.
+
+\subsection*{Solved Step-by-Step Example}
+We quantize float range $[-2.0, 3.0]$ to unsigned INT8 range $[0, 255]$ (asymmetric quantization):
+\begin{enumerate}
+    \item **Compute Scale $S$:**
+    \begin{equation*}
+    S = \frac{3.0 - (-2.0)}{255 - 0} = \frac{5.0}{255} \approx 0.0196
+    \end{equation*}
+    \item **Compute Zero-point $Z$:**
+    \begin{equation*}
+    Z = \text{round}\left( \frac{-(-2.0)}{0.0196} \right) + 0 = \text{round}(102.04) = 102
+    \end{equation*}
+    \item **Quantize a float value $x = 0.5$:**
+    \begin{equation}
+    q = \text{round}\left( \frac{0.5}{0.0196} \right) + 102 = \text{round}(25.51) + 102 = 26 + 102 = 128
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Quantize the float value $x = -1.0$ under the same asymmetric configuration.
+    \item Perform symmetric signed INT8 quantization (range $[-128, 127]$) on the same float range. Find the scale $S$ and quantize $x=0.5$.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 69: LSTM Gated Recurrence Cell}
+
+\subsection*{Concept}
+An LSTM cell processes sequential inputs using three multiplicative gates (forget gate $f_t$, input gate $i_t$, output gate $o_t$) and a candidate cell state $\tilde{c}_t$:
+\begin{align}
+f_t &= \sigma(W_f x_t + U_f h_{t-1} + b_f) \\
+i_t &= \sigma(W_i x_t + U_i h_{t-1} + b_i) \\
+\tilde{c}_t &= \tanh(W_c x_t + U_c h_{t-1} + b_c) \\
+c_t &= f_t c_{t-1} + i_t \tilde{c}_t \\
+o_t &= \sigma(W_o x_t + U_o h_{t-1} + b_o) \\
+h_t &= o_t \tanh(c_t)
+\end{align}
+
+\subsection*{Why It Matters}
+LSTMs solved the vanishing gradient problem in traditional RNNs by using additive cell states and multiplicative gating, establishing ideas used in modern gating layers (like GLUs and Mamba's Selective Recurrence scan).
+
+\subsection*{Solved Step-by-Step Example}
+Given inputs: $x_t = [1.0]$, $h_{t-1} = [0.0]$, $c_{t-1} = [1.0]$.
+Parameters:
+\begin{itemize}
+    \item Forget gate: $W_f = [0.0], U_f = [0.0], b_f = [0.0] \implies f_t = \sigma(0.0) = 0.5$.
+    \item Input gate: $W_i = [0.0], U_i = [0.0], b_i = [-1.0] \implies i_t = \sigma(-1.0) \approx 0.2689$.
+    \item Candidate: $W_c = [1.0], U_c = [0.0], b_c = [0.0] \implies \tilde{c}_t = \tanh(1.0) \approx 0.7616$.
+    \item Output gate: $W_o = [0.0], U_o = [0.0], b_o = [1.0] \implies o_t = \sigma(1.0) \approx 0.7311$.
+\end{itemize}
+Approximations: $\tanh(0.7043) \approx 0.6073$.
+\begin{enumerate}
+    \item **Compute Cell State $c_t$:**
+    \begin{equation}
+    c_t = 0.5(1.0) + 0.2689(0.7616) \approx 0.5 + 0.2043 = 0.7043
+    \end{equation}
+    \item **Compute Hidden State $h_t$:**
+    \begin{equation}
+    h_t = 0.7311 \cdot \tanh(0.7043) \approx 0.7311 \cdot 0.6073 \approx 0.4440
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Recalculate $c_t$ and $h_t$ if the forget gate bias changes to $b_f = 1.0$ under the same inputs. (Hint: $\sigma(1.0) \approx 0.7311$, $\tanh(0.9353) \approx 0.7331$).
+    \item Contrast LSTMs with Transformers in terms of sequence parallelization during training.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 70: Toy Model of Superposition}
+
+\subsection*{Concept}
+Superposition refers to a neural network representing more features than it has dimensions. If we have $N$ features $f_i \ge 0$ represented in a lower hidden dimension $d < N$ using projection weights $w_i \in \mathbb{R}^d$, the representation vector is:
+\begin{equation}
+h = \sum_{i=1}^N f_i w_i
+\end{equation}
+To reconstruct the features from this shared representation, we project back using the same weights and apply a ReLU activation (to remove interference below zero):
+\begin{equation}
+\hat{f}_i = \text{ReLU}(w_i^T h)
+\end{equation}
+If the features are *sparse* (i.e. only one is active at a time), they can be perfectly recovered without interference.
+
+\subsection*{Why It Matters}
+Superposition explains how LLMs pack vast amounts of world knowledge into relatively small hidden dimensions. 
+
+\textbf{The Concept:} An LLM needs to represent millions of concepts (features), but its hidden layer only has $d$ dimensions (e.g., 4096 in Llama-3-8B). Under superposition, features are mapped as non-orthogonal vectors, allowing the model to compress them. As long as features are sparse (active rarely), the model can retrieve them.
+
+\textbf{Production Context (Mechanistic Interpretability):} Because features are compressed in superposition, individual neurons look like "polyfunctional" black boxes (firing for completely unrelated concepts). To audit models for safety, researchers train \textbf{Sparse Autoencoders (SAEs)} (effectively large versions of Exercise 71) on model activations. SAEs "un-superpose" these vectors, allowing developers to detect when specific safety-critical features (like "deception" or "cyberattack planning") are active.
+
+\subsection*{Solved Step-by-Step Example}
+We trace $N=2$ features $f_1, f_2$ packed into hidden dimension $d=1$.
+Feature weights are $w_1 = [1.0]$ and $w_2 = [-1.0]$.
+\begin{enumerate}
+    \item **Trace Case A (Sparse: $f_1 = 2.0, f_2 = 0.0$):**
+    \begin{itemize}
+        \item Encode:
+        \begin{equation*}
+        h = 2.0 \cdot [1.0] + 0.0 \cdot [-1.0] = [2.0]
+        \end{equation*}
+        \item Decode feature 1:
+        \begin{equation*}
+        \hat{f}_1 = \text{ReLU}(1.0 \cdot 2.0) = \text{ReLU}(2.0) = 2.0
+        \end{equation*}
+        \item Decode feature 2:
+        \begin{equation*}
+        \hat{f}_2 = \text{ReLU}(-1.0 \cdot 2.0) = \text{ReLU}(-2.0) = 0.0
+        \end{equation*}
+        The reconstruction is perfect.
+    \end{itemize}
+    
+    \item **Trace Case B (Interference: $f_1 = 2.0, f_2 = 1.0$):**
+    \begin{itemize}
+        \item Encode:
+        \begin{equation*}
+        h = 2.0 \cdot [1.0] + 1.0 \cdot [-1.0] = [1.0]
+        \end{equation*}
+        \item Decode feature 1:
+        \begin{equation*}
+        \hat{f}_1 = \text{ReLU}(1.0 \cdot 1.0) = 1.0 \quad (\text{Expected } 2.0)
+        \end{equation*}
+        \item Decode feature 2:
+        \begin{equation*}
+        \hat{f}_2 = \text{ReLU}(-1.0 \cdot 1.0) = \text{ReLU}(-1.0) = 0.0 \quad (\text{Expected } 1.0)
+        \end{equation*}
+        Reconstruction fails due to feature interference.
+    \end{itemize}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate the reconstructed features $\hat{f}_1$ and $\hat{f}_2$ if the input features are $f_1 = 0.0, f_2 = 3.5$ under the same configuration.
+    \item Explain why orthogonality of feature weights is desirable in superposition models.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 71: Deterministic Autoencoder (Latent Bottleneck)}
+
+\subsection*{Concept}
+A basic autoencoder is an unsupervised neural network that compresses an input vector $x \in \mathbb{R}^D$ into a lower-dimensional bottleneck representation $h \in \mathbb{R}^d$ ($d < D$), and then reconstructs it as $\hat{x} \in \mathbb{R}^D$:
+\begin{align}
+h &= \text{ReLU}(W_E x + b_E) \\
+\hat{x} &= W_D h + b_D
+\end{align}
+where $W_E \in \mathbb{R}^{d \times D}$ and $W_D \in \mathbb{R}^{D \times d}$ are the encoder and decoder weight matrices. The network is optimized to minimize the Mean Squared Error (MSE) reconstruction loss:
+\begin{equation}
+L_{\text{MSE}} = \frac{1}{D} \sum_{i=1}^D (x_i - \hat{x}_i)^2
+\end{equation}
+
+\subsection*{Why It Matters}
+Autoencoders serve as the base architecture for dimensional reduction and feature extraction. Modern generative models (like Latent Diffusion Models) train an autoencoder first to compress raw high-dimensional inputs (like image pixels) into a compact latent space, saving memory and computational cost during diffusion training.
+
+\subsection*{Solved Step-by-Step Example}
+Given input $x = [1.0, -1.0]^T$ ($D=2$) and latent dimension $d=1$.
+Encoder parameters: $W_E = [2.0, 1.0]$ and $b_E = [0.0]$.
+Decoder parameters: $W_D = [0.5, -0.5]^T$ and $b_D = [0.0, 0.0]^T$.
+\begin{enumerate}
+    \item **Calculate latent bottleneck representation $h$:**
+    Compute linear projection and apply ReLU:
+    \begin{equation*}
+    z_E = W_E x + b_E = \begin{bmatrix} 2.0 & 1.0 \end{bmatrix} \begin{bmatrix} 1.0 \\ -1.0 \end{bmatrix} + 0.0 = 2.0(1.0) + 1.0(-1.0) = 1.0
+    \end{equation*}
+    \begin{equation*}
+    h = \text{ReLU}(1.0) = 1.0
+    \end{equation*}
+    
+    \item **Calculate reconstruction $\hat{x}$:**
+    \begin{equation}
+    \hat{x} = W_D h + b_D = \begin{bmatrix} 0.5 \\ -0.5 \end{bmatrix} (1.0) + \begin{bmatrix} 0.0 \\ 0.0 \end{bmatrix} = \begin{bmatrix} 0.5 \\ -0.5 \end{bmatrix}
+    \end{equation}
+    
+    \item **Calculate reconstruction loss $L_{\text{MSE}}$:**
+    \begin{equation}
+    L_{\text{MSE}} = \frac{(1.0 - 0.5)^2 + (-1.0 - (-0.5))^2}{2} = \frac{0.5^2 + (-0.5)^2}{2} = \frac{0.25 + 0.25}{2} = 0.25
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Recalculate $h$, $\hat{x}$, and $L_{\text{MSE}}$ if the input is $x = [-1.0, -2.0]^T$ under the same parameters.
+    \item Describe how a Denoising Autoencoder (DAE) differs from a standard autoencoder in terms of inputs and training objectives.
+\end{enumerate}
+
+\newpage
+

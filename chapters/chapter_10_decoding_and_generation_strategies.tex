@@ -1,0 +1,204 @@
+\chapter{Decoding \& Generation Strategies}
+
+This chapter details the inference sampling techniques used to generate text from vocabulary probability distributions.
+
+\section{Exercise 35: Greedy Decoding}
+
+\subsection*{Concept}
+Greedy decoding generates text by selecting the single token with the highest logit or probability at each step:
+\begin{equation}
+t_k = \arg\max_{w \in V} P(w \mid t_{<k})
+\end{equation}
+
+\subsection*{Why It Matters}
+It is fast, simple, and deterministic. It is often preferred for factual tasks (coding, mathematics) but can lead to repetitive loops in creative writing tasks.
+
+\subsection*{Solved Step-by-Step Example}
+We generate a 2-token sequence.
+\begin{itemize}
+    \item Step 1 Logits: \texttt{\{"I": 4.2, "The": 5.1, "A": 2.8\}}
+    \item Step 2 Logits: \texttt{\{"cat": 3.9, "dog": 3.1, "think": 1.2\}}
+\end{itemize}
+Trace generation:
+\begin{enumerate}
+    \item At Step 1, compare logits: $5.1$ (\texttt{"The"}) is the largest. First token generated = \texttt{"The"}.
+    \item At Step 2, compare logits: $3.9$ (\texttt{"cat"}) is the largest. Second token generated = \texttt{"cat"}.
+\end{enumerate}
+The generated sequence is \texttt{"The cat"}.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Trace the generation if the Step 1 logits are changed to \texttt{\{"I": 6.0, "The": 5.1, "A": 2.8\}}.
+    \item How does greedy decoding compare to exhaustive search over the entire tree?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 36: Beam Search Decoding}
+
+\subsection*{Concept}
+Beam Search retains the top $B$ (beam width) highest probability sequences at each generation step, expanding paths to select the globally optimal output:
+\begin{equation}
+P(t_1, t_2) = P(t_1) \cdot P(t_2 \mid t_1)
+\end{equation}
+
+\subsection*{Why It Matters}
+By maintaining a history of alternative paths, Beam Search prevents the model from getting stuck in locally optimal but globally suboptimal paths.
+
+\subsection*{Solved Step-by-Step Example}
+Let beam width $B = 2$.
+\begin{itemize}
+    \item Step 1 probabilities: Path A: \texttt{"The"} (0.6), Path B: \texttt{"A"} (0.3), Path C: \texttt{"I"} (0.1).
+    \item Step 2 conditional probabilities:
+    \begin{itemize}
+        \item Given \texttt{"The"}: \texttt{"cat"} (0.5), \texttt{"dog"} (0.4), \texttt{"car"} (0.1)
+        \item Given \texttt{"A"}: \texttt{"boy"} (0.8), \texttt{"girl"} (0.2)
+    \end{itemize}
+\end{itemize}
+Trace:
+\begin{enumerate}
+    \item Select the top $B=2$ paths at Step 1: \texttt{"The"} ($0.6$) and \texttt{"A"} ($0.3$).
+    \item Expand \texttt{"The"}:
+    \begin{itemize}
+        \item \texttt{"The cat"} = $0.6 \times 0.5 = 0.30$
+        \item \texttt{"The dog"} = $0.6 \times 0.4 = 0.24$
+        \item \texttt{"The car"} = $0.6 \times 0.1 = 0.06$
+    \end{itemize}
+    \item Expand \texttt{"A"}:
+    \begin{itemize}
+        \item \texttt{"A boy"} = $0.3 \times 0.8 = 0.24$
+        \item \texttt{"A girl"} = $0.3 \times 0.2 = 0.06$
+    \end{itemize}
+    \item Compare all length-2 path probabilities:
+    \begin{equation*}
+    \texttt{"The cat"} (0.30) > \texttt{"The dog"} (0.24) = \texttt{"A boy"} (0.24) > \dots
+    \end{equation*}
+\end{enumerate}
+The final beam contains \texttt{"The cat"} (0.30) and either \texttt{"The dog"} or \texttt{"A boy"} (0.24).
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Find the final beam elements if beam width $B=1$ (equivalent to greedy search).
+    \item If the beam width is $B$, how many candidates must be evaluated at step $K$?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 37: Temperature Scaling in Sampling}
+
+\subsection*{Concept}
+Temperature scaling scales logits before applying Softmax:
+\begin{equation}
+z'_i = \frac{z_i}{T}
+\end{equation}
+Lowering temperature ($T < 1$) sharpens the distribution. Raising temperature ($T > 1$) flattens the distribution.
+
+\subsection*{Why It Matters}
+Temperature controls model creativity. Factual tasks use low temperature ($T \approx 0.1$) to pick highly confident tokens. Creative writing tasks use high temperature ($T \approx 0.7 - 1.0$) to encourage diverse vocabulary choices.
+
+\subsection*{Solved Step-by-Step Example}
+Given logits $z = [2.5, 1.0, -0.5]$ and temperature $T = 0.5$.
+Exponentials: $e^{5.0} \approx 148.41$, $e^{2.0} \approx 7.39$, $e^{-1.0} \approx 0.37$.
+\begin{enumerate}
+    \item Scale logits:
+    \begin{itemize}
+        \item $z'_0 = 2.5 / 0.5 = 5.0$
+        \item $z'_1 = 1.0 / 0.5 = 2.0$
+        \item $z'_2 = -0.5 / 0.5 = -1.0$
+    \end{itemize}
+    \item Apply Softmax:
+    \begin{itemize}
+        \item $\text{Sum} = 148.41 + 7.39 + 0.37 = 156.17$.
+        \item $P(z'_0) = 148.41 / 156.17 \approx 0.950$
+        \item $P(z'_1) = 7.39 / 156.17 \approx 0.047$
+        \item $P(z'_2) = 0.37 / 156.17 \approx 0.002$
+    \end{itemize}
+\end{enumerate}
+At $T=1.0$, the unscaled probabilities are $\approx [0.80, 0.18, 0.02]$. Dropping the temperature to $0.5$ makes the top token ($0.95$) highly dominant.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate the scaled probabilities if $T \rightarrow \infty$ (infinite temperature). What distribution is produced?
+    \item Scale the logits above with $T = 2.0$ and calculate the probabilities. (Hint: $e^{1.25} \approx 3.49$, $e^{0.5} \approx 1.65$, $e^{-0.25} \approx 0.78$).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 38: Top-K and Top-P (Nucleus) Filtering}
+
+\subsection*{Concept}
+\begin{itemize}
+    \item \textbf{Top-K:} Sorts vocabulary probabilities and limits the candidate pool to the top $K$ tokens.
+    \item \textbf{Top-P:} Accumulates sorted probabilities until the cumulative sum exceeds the threshold $p$, selecting only the tokens within this nucleus.
+\end{itemize}
+
+\subsection*{Why It Matters}
+These filters clip the long tail of low-probability tokens, preventing the model from picking gibberish tokens when random sampling is enabled.
+
+\subsection*{Solved Step-by-Step Example}
+Vocabulary options:
+\begin{itemize}
+    \item \texttt{"the"}: 0.40, \quad \texttt{"a"}: 0.25, \quad \texttt{"this"}: 0.20, \quad \texttt{"of"}: 0.10, \quad \texttt{"banana"}: 0.05
+\end{itemize}
+Evaluate filters:
+\begin{enumerate}
+    \item \textbf{Top-K = 3:} Keep the top 3 items:
+    \begin{equation}
+    \text{Pool} = \{\text{\texttt{"the"}}, \text{\texttt{"a"}}, \text{\texttt{"this"}}\}
+    \end{equation}
+    \item \textbf{Top-P = 0.80:} Sort and accumulate:
+    \begin{itemize}
+        \item Add \texttt{"the"} (0.40). Cum sum = $0.40 < 0.80$. (Keep)
+        \item Add \texttt{"a"} (0.25). Cum sum = $0.40 + 0.25 = 0.65 < 0.80$. (Keep)
+        \item Add \texttt{"this"} (0.20). Cum sum = $0.65 + 0.20 = 0.85 \ge 0.80$. (Keep and Stop!)
+    \end{itemize}
+    The resulting nucleus is:
+    \begin{equation}
+    \text{Pool} = \{\text{\texttt{"the"}}, \text{\texttt{"a"}}, \text{\texttt{"this"}}\}
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Find the candidate pool for Top-P = 0.50.
+    \item If probabilities are flat (e.g. 5 tokens, each 0.20), how many tokens are in the pool for Top-P = 0.50?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 39: LLM Inverse Transform Sampling}
+
+\subsection*{Concept}
+To sample a token from a Softmax probability distribution $P$, we calculate the Cumulative Distribution Function (CDF) where $\text{CDF}_i = \sum_{j=0}^i P_j$. We then draw a random uniform value $r \sim \mathcal{U}(0, 1)$ and choose token $k$ such that:
+\begin{equation}
+\text{CDF}_{k-1} < r \leq \text{CDF}_k
+\end{equation}
+(with $\text{CDF}_{-1} = 0$).
+
+\subsection*{Why It Matters}
+This is the core algorithm used inside LLM runtimes to convert a continuous random float into a specific token selection, translating probability weights into text diversity.
+
+\subsection*{Solved Step-by-Step Example}
+Given a vocabulary $V = [\text{"AI"}, \text{"is"}, \text{"fun"}]$ with probabilities $P = [0.24, 0.67, 0.09]$. We draw a random seed value $r = 0.55$.
+\begin{enumerate}
+    \item **Calculate the Cumulative Distribution (CDF):**
+    \begin{itemize}
+        \item $\text{CDF}_0 \text{ ("AI")} = 0.24$
+        \item $\text{CDF}_1 \text{ ("is")} = 0.24 + 0.67 = 0.91$
+        \item $\text{CDF}_2 \text{ ("fun")} = 0.91 + 0.09 = 1.00$
+    \end{itemize}
+    \item **Locate the interval containing $r = 0.55$:**
+    \begin{itemize}
+        \item Check index 0: is $0.55 \leq 0.24$? No.
+        \item Check index 1: is $0.55 \leq 0.91$? Yes!
+    \end{itemize}
+    Since $\text{CDF}_0 < 0.55 \leq \text{CDF}_1$ ($0.24 < 0.55 \leq 0.91$), we select index 1.
+\end{enumerate}
+The generated token is \texttt{"is"}.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Sample a token from the distribution above if we draw $r = 0.15$.
+    \item Show what token is sampled if we draw $r = 0.95$.
+\end{enumerate}
+

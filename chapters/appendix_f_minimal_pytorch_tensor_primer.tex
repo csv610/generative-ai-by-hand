@@ -1,0 +1,59 @@
+\chapter{Minimal PyTorch Tensor Primer}
+
+This appendix maps the mathematical structures of vectors, matrices, and gradients to their PyTorch syntax equivalents.
+
+\section*{1. Creating Tensors}
+\begin{lstlisting}[language=Python]
+import torch
+
+# 1D Vector (shape: [3])
+x = torch.tensor([1.0, 2.0, 3.0])
+
+# 2D Matrix (shape: [2, 3])
+A = torch.tensor([[1.0, 2.0, 3.0], 
+                  [4.0, 5.0, 6.0]])
+
+# 3D Tensor (shape: [2, 2, 3] - e.g. Batch x Seq x Embed)
+X = torch.zeros((2, 2, 3))
+\end{lstlisting}
+
+\section*{2. Basic Operations \& Transpose}
+\begin{lstlisting}[language=Python]
+# Transpose (flips dimensions)
+A_transposed = A.T  # shape changes from [2, 3] to [3, 2]
+
+# Matrix Multiplication (equivalent to A * B mathematically)
+B = torch.randn(3, 2)
+C = torch.matmul(A, B)  # shape: [2, 2]
+# Shortcut operator:
+C = A @ B
+\end{lstlisting}
+
+\section*{3. Shape Manipulations}
+\begin{lstlisting}[language=Python]
+# View / Reshape
+X = torch.randn(2, 4, 3)  # shape: [Batch, Seq, Embed]
+X_flat = X.view(8, 3)     # flattens batch and sequence dimensions
+
+# Permute (arbitrary axis swapping)
+X_permuted = X.permute(0, 2, 1)  # shape: [Batch, Embed, Seq]
+\end{lstlisting}
+
+\section*{4. Gradients \& Optimization}
+\begin{lstlisting}[language=Python]
+# Enable gradient tracking
+w = torch.tensor([2.0], requires_grad=True)
+x = torch.tensor([3.0])
+
+# Forward Pass
+y = x * w
+loss = 0.5 * (y - 5.0)**2  # MSE loss against target 5.0
+
+# Backward Pass (computes partial derivatives)
+loss.backward()
+
+# Access computed gradient: dw/dl = x * (y - target) = 3 * (6 - 5) = 3.0
+print(w.grad)  # Output: tensor([3.])
+\end{lstlisting}
+
+\newpage

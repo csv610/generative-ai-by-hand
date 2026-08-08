@@ -1,0 +1,94 @@
+\chapter{KV Cache Compression \& TurboQuant}
+
+Before deploying LLMs in production, we must optimize their runtime efficiency. In this chapter, we explore how the Key-Value (KV) cache grows during generation and how algorithms like TurboQuant compress these high-dimensional vectors to save memory.
+
+\section{Exercise 74: KV Cache Memory and Complexity}
+
+\subsection*{Concept}
+During autoregressive token generation, the model must access key ($K$) and value ($V$) vectors of all previous tokens to compute the attention score for the next token. Rather than recomputing these projections at every step, we store them in a cache. 
+
+For a Transformer model with batch size $B$, sequence length $T$, hidden dimension $d$, and number of layers $L$, the number of floating-point values stored in the KV cache is:
+\begin{equation}
+\text{Values} = 2 \times B \times T \times d \times L
+\end{equation}
+If stored in 16-bit precision (float16/bfloat16), the total VRAM consumption in bytes is:
+\begin{equation}
+\text{Memory (bytes)} = 4 \times B \times T \times d \times L
+\end{equation}
+
+\subsection*{Why It Matters}
+For long-context models (e.g., $T = 32,768$) with batch size $B = 8$ running on a LLaMA-style architecture, the KV cache can consume tens of gigabytes of VRAM. This memory bottleneck limits concurrency (how many users can prompt the model at once) and increases serving costs.
+
+\subsection*{Solved Step-by-Step Example}
+Calculate the KV cache memory in megabytes (MB) for $B=2$, sequence length $T=1000$, hidden dimension $d=4096$, and $L=32$ layers, using float16.
+\begin{enumerate}
+    \item Compute total values:
+    \begin{equation*}
+    \text{Values} = 2 \times 2 \times 1000 \times 4096 \times 32 = 524,288,000
+    \end{equation*}
+    \item Convert to bytes (float16 requires 2 bytes per value):
+    \begin{equation*}
+    \text{Bytes} = 524,288,000 \times 2 = 1,048,576,000 \text{ bytes}
+    \end{equation*}
+    \item Convert to megabytes ($1 \text{ MB} = 10^6$ bytes):
+    \begin{equation*}
+    \text{MB} = 1,048,576,000 / 1,000,000 \approx 1,048.6 \text{ MB}
+    \end{equation*}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+Calculate the KV cache memory in MB for batch size $B=4$, sequence length $T=2048$, hidden dimension $d=8192$, and $L=8$ layers, using float16.
+
+\vspace{1.5cm}
+\hrule
+
+\newpage
+
+\section{Exercise 75: TurboQuant Online Compression}
+
+\subsection*{Concept}
+TurboQuant compresses high-dimensional key and value vectors into very low-bit representations (e.g., 2-bit or 4-bit) during inference. It runs online using three steps:
+\begin{enumerate}
+    \item \textbf{Random Rotation ($R$):} Spreads out activation outliers across channels by multiplying the vector $x$ by a random orthogonal matrix $R$ (where $R^T R = I$):
+    \begin{equation}
+    y = R x
+    \end{equation}
+    \item \textbf{Scalar Quantization:} Scales the rotated vector $y$ to discrete integer codes $q \in [q_{\text{min}}, q_{\text{max}}]$ and dequantizes to $\hat{y}$.
+    \item \textbf{1-Bit Sign Correction:} Computes the residual error $e = y - \hat{y}$ and saves a 1-bit sign vector to correct the dot-product geometry:
+    \begin{equation}
+    c = \text{sign}(e) \in \{-1, 1\}^d
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Why It Matters}
+Directly quantizing activation vectors to 2-bit uniform integers causes massive quantization errors due to extreme outliers. The random rotation distributed over all channels turns high-amplitude peaks into manageable average variance, allowing low-bit quantization to retain accuracy.
+
+\subsection*{Solved Step-by-Step Example}
+Given vector $x = [2.0, 4.0]^T$, orthogonal rotation matrix $R = \frac{1}{\sqrt{5}}\begin{bmatrix} 1 & 2 \\ 2 & -1 \end{bmatrix}$, and quantization scale $S=1.0, Z=0$ to range $[-3, 3]$:
+\begin{enumerate}
+    \item \textbf{Rotate:}
+    \begin{equation*}
+    y = R x = \frac{1}{\sqrt{5}} \begin{bmatrix} 1 & 2 \\ 2 & -1 \end{bmatrix} \begin{bmatrix} 2.0 \\ 4.0 \end{bmatrix} = \frac{1}{2.236} \begin{bmatrix} 2 + 8 \\ 4 - 4 \end{bmatrix} = \begin{bmatrix} 4.472 \\ 0.0 \end{bmatrix}
+    \end{equation*}
+    \item \textbf{Quantize:}
+    \begin{align*}
+    q_1 &= \text{round}(4.472) \to \text{clip to range} \implies q_1 = 3 \implies \hat{y}_1 = 3.0 \\
+    q_2 &= \text{round}(0.0) = 0 \implies \hat{y}_2 = 0.0
+    \end{align*}
+    Quantized-dequantized vector $\hat{y} = [3.0, 0.0]^T$.
+    \item \textbf{1-bit Correction:} Compute residual $e = y - \hat{y}$:
+    \begin{align*}
+    e_1 &= 4.472 - 3.0 = +1.472 \implies c_1 = +1 \\
+    e_2 &= 0.0 - 0.0 = 0.0 \implies c_2 = +1 \quad (\text{sign of } 0 \text{ is } +1)
+    \end{align*}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+Given input vector $x = [3.0, 1.0]^T$, orthogonal rotation matrix $R = \frac{1}{\sqrt{2}}\begin{bmatrix} 1 & 1 \\ 1 & -1 \end{bmatrix}$, and quantization parameters $S=1.0, Z=0$ to range $[-3, 3]$. 
+Compute the rotated vector $y$, the quantized vector $\hat{y}$, and the 1-bit sign correction vector $c$.
+
+\vspace{1.5cm}
+\hrule
+
+\newpage
+

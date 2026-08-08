@@ -1,0 +1,95 @@
+\chapter{Test-Time Reasoning \& Search}
+
+\section*{Introduction}
+Modern generative models like OpenAI's o1 and DeepSeek-R1 scale \textit{inference compute} rather than just training compute. Instead of outputting the first answer token that comes to mind, they generate thousands of intermediate "thinking" tokens. This allows models to run internal search algorithms, evaluate their own steps, and backtrack when they detect errors. This chapter traces the mathematical formulations behind Chain-of-Thought (CoT) probability modeling and Tree of Thoughts (ToT) search.
+
+\section{Exercise 97: Chain-of-Thought (CoT) Probability Trace}
+
+\subsection*{Concept}
+In zero-shot generation, the model must output the answer $A$ directly from prompt $X$. The probability of generating the correct answer is $P(A \mid X)$. 
+In Chain-of-Thought (CoT) generation, the model generates a sequence of intermediate reasoning tokens $R = (r_1, r_2, \dots, r_k)$ before generating the answer $A$. The joint probability of generating the entire reasoning chain followed by the correct answer is:
+\begin{equation}
+P(R, A \mid X) = P(r_1 \mid X) \cdot P(r_2 \mid X, r_1) \cdots P(A \mid X, r_1, \dots, r_k)
+\end{equation}
+Crucially, although the path probability $P(R, A \mid X)$ might be smaller than $P(A \mid X)$ due to multiplying multiple decimals, the conditional probability of the final answer $P(A \mid X, R)$ is significantly higher than the zero-shot probability $P(A \mid X)$ because the reasoning tokens act as a "scratchpad" in the KV cache, shifting the final logit distribution.
+
+\subsection*{Why It Matters}
+CoT allows models to perform step-by-step reasoning. Writing out intermediate calculations (e.g. "Is 13 prime? Let's divide 13 by factors...") changes the model's context vector, making the final answer token much more likely to be correct.
+
+\subsection*{Solved Step-by-Step Example}
+Let Prompt $X = \text{"Is 13 prime?"}$ and target answer $A = \text{"Yes"}$.
+\begin{itemize}
+    \item Zero-shot next-token probabilities from prompt $X$:
+    \begin{equation*}
+    P(\text{"Yes"} \mid X) = 0.40, \quad P(\text{"No"} \mid X) = 0.45, \quad P(\text{"Let's"} \mid X) = 0.15
+    \end{equation*}
+    \item CoT path probabilities:
+    \begin{enumerate}
+        \item Step 1: Model generates the first reasoning token $r_1 = \text{"Let's"}$ with probability $P(r_1 \mid X) = 0.15$.
+        \item Step 2: Given context $(X, r_1)$, the model generates $r_2 = \text{"divide"}$ with probability $P(r_2 \mid X, r_1) = 0.90$.
+        \item Step 3: Given context $(X, r_1, r_2)$, the model generates the final correct answer $A = \text{"Yes"}$ with probability $P(A \mid X, r_1, r_2) = 0.95$.
+    \end{enumerate}
+\end{itemize}
+Compare:
+\begin{enumerate}
+    \item Direct zero-shot probability of outputting `Yes`:
+    \begin{equation}
+    P_{\text{zero-shot}} = P(\text{"Yes"} \mid X) = 0.40
+    \end{equation}
+    \item The final conditional probability of outputting `Yes` after the reasoning trace is generated:
+    \begin{equation}
+    P_{\text{conditional}} = P(\text{"Yes"} \mid X, r_1, r_2) = 0.95
+    \end{equation}
+    \item The total path probability of generating this exact reasoning chain and correct answer:
+    \begin{equation}
+    P_{\text{path}} = P(r_1 \mid X) \cdot P(r_2 \mid X, r_1) \cdot P(A \mid X, r_1, r_2) = 0.15 \times 0.90 \times 0.95 = 0.12825
+    \end{equation}
+\end{enumerate}
+Note that while the path probability is $12.8\%$, the final confidence in the answer has increased from $40\%$ to $95\%$. During inference, we sample along this path to yield the high-confidence answer.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Suppose a model has a zero-shot probability of $P(\text{"Yes"} \mid X) = 0.20$. It generates a reasoning chain $R = (r_1, r_2)$ with $P(r_1 \mid X) = 0.80$, $P(r_2 \mid X, r_1) = 0.70$, and final conditional probability $P(\text{"Yes"} \mid X, R) = 0.90$. Calculate the path probability $P(R, \text{"Yes"} \mid X)$.
+    \item Explain why the KV cache makes generating a long reasoning chain computationally cheaper than recalculating the entire sequence at each step.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 98: Tree of Thoughts (ToT) Value-Guided Search Step}
+
+\subsection*{Concept}
+Reasoning models scale inference compute by exploring multiple thought paths as a search tree. At each node (thought step) $s$, a **Value Model** evaluates the quality of the path, outputting a scalar value score $V(s) \in [-1, 1]$ (where $+1$ means the path is correct, and $-1$ means it is a dead end). We use a selection rule to prune branches where $V(s) < \theta$ (a threshold) and expand only the most promising branches.
+
+\subsection*{Why It Matters}
+Tree search algorithms (like Depth-First Search or Monte Carlo Tree Search) allow LLMs to self-correct. If a generated thought leads to a low-value score, the system backtracks to a previous branch and tries an alternative path, preventing the model from hallucinating down a wrong reasoning chain.
+
+\subsection*{Solved Step-by-Step Example}
+Let a math prompt be the root node $S_0$. We generate two candidate thoughts:
+\begin{itemize}
+    \item Thought A ($S_A$): \texttt{"Assume x = 3."}
+    \item Thought B ($S_B$): \texttt{"Assume x = 5."}
+\end{itemize}
+The Value Model outputs scores: $V(S_A) = 0.80$, $V(S_B) = -0.40$. We set our pruning threshold to $\theta = 0.0$.
+\begin{enumerate}
+    \item **Evaluate and Prune:**
+    Since $V(S_B) = -0.40 < 0.0$, we prune branch $S_B$.
+    Since $V(S_A) = 0.80 \ge 0.0$, we expand branch $S_A$.
+    \item **Expand promising branch:**
+    From $S_A$, we generate two next-step thoughts:
+    \begin{itemize}
+        \item Thought A.1 ($S_{A,1}$): \texttt{"Then 2x = 6, which matches the target."}
+        \item Thought A.2 ($S_{A,2}$): \texttt{"Then x + 2 = 7, which fails."}
+    \end{itemize}
+    The Value Model outputs: $V(S_{A,1}) = 0.95$, $V(S_{A,2}) = -0.80$.
+    \item **Final Selection:**
+    We select $S_{A,1}$ as our final reasoning path because it has the highest value score.
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Draw the search tree for the solved example, highlighting pruned nodes with a cross and selected nodes with an arrow.
+    \item If the Value Model outputs $V(S_1) = 0.30$, $V(S_2) = 0.60$, and $V(S_3) = 0.75$, and we perform Beam Search with beam width $W=2$, which branches do we keep?
+\end{enumerate}
+
+\newpage
+

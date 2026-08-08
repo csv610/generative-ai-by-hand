@@ -1,0 +1,89 @@
+\chapter{Comparative Analysis: LLM vs VAE vs Diffusion}
+
+\subsection*{Prerequisite Box}
+Before reading this comparative capstone, you should have completed:
+\begin{itemize}
+    \item Next-token likelihood (Chapter 5).
+    \item Transformer architecture (Chapter 12).
+    \item VAE and Diffusion bridge (Chapter 18).
+\end{itemize}
+
+\section{The Unified Field Map}
+At this stage in the workbook, you have traced calculations across three completely different generative model families. It is easy to view these families as disjointed fields. In reality, they are different solutions to the same core mathematical task: learning a probability distribution to generate new samples. 
+
+Let us compare their architectures side-by-side:
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{p{3.2cm}p{3.8cm}p{3.8cm}p{3.8cm}}
+\toprule
+\textbf{Feature} & \textbf{Autoregressive (LLM)} & \textbf{Variational Autoencoder} & \textbf{Diffusion Models} \\ \midrule
+\textbf{Modality Target} & Discrete text sequences & Continuous grids (pixels) & Continuous grids (pixels/audio) \\
+\textbf{Main Probability Object} & $P(x_t \mid x_{<t})$ (conditional step) & $P(x \mid z)$ (decoder reconstruction) & $P(x_{t-1} \mid x_t)$ (denoising step) \\
+\textbf{Base Distribution} & Categorical (vocabulary keys) & Gaussian Latent Prior $\mathcal{N}(0, I)$ & Gaussian Noise $\mathcal{N}(0, I)$ \\
+\textbf{Main Loss Function} & Cross-Entropy Loss & ELBO (Reconstruction + KL) & Denoising Mean Squared Error \\
+\textbf{Generation Steps} & Sequential ($T$ forwards) & Single direct forward step & Iterative ($50$ to $1000$ steps) \\
+\textbf{Latent Space} & None (explicit tokens) & Continuous low-dim bottleneck & None (maintains full data size) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection*{What This Unlocks}
+After mastering this comparative chapter, you can now:
+\begin{itemize}
+    \item Read and understand complex model publications (such as the Llama, Stable Diffusion, or Whisper papers).
+    \item Design custom architectures combining elements of different models.
+    \item Confidently answer whiteboard design questions in research interviews (Chapter 29).
+\end{itemize}
+
+\section{Exercise 91: Probability Object Matching}
+
+\subsection*{Solved Step-by-Step Example}
+Let us classify a new model paper. The paper proposes a network that takes a text prompt and generates a series of continuous MIDI music notes. The model is formulated as:
+\begin{equation*}
+P(M_1, \dots, M_K) = \prod_{k=1}^K P(M_k \mid M_{<k})
+\end{equation*}
+where each note vector $M_k$ is a continuous frequency.
+Let us evaluate which model family this architecture belongs to:
+\begin{itemize}
+    \item Because the joint distribution is factorized step-by-step ($P(M_k \mid M_{<k})$), it is an \textbf{Autoregressive model} (LLM style).
+    \item However, because the outputs $M_k$ are continuous vectors (MIDI notes) rather than discrete vocabulary IDs, the final projection layer must predict a continuous distribution (like a Gaussian mixture) rather than a simple discrete Categorical distribution.
+\end{itemize}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item A paper describes a model that generates video frames. It starts with random noise and runs a network 100 times, subtracting noise at each step. Which model family does it belong to?
+    \item A model maps a face image to a 128-dimensional vector, and then reconstructs the face from this vector. The training loss contains a KL Divergence term. Which model family is this?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 92: Identifying Denoising Loss Backprop Paths}
+
+\subsection*{Solved Step-by-Step Example}
+Consider a toy diffusion model trying to predict the noise $\epsilon$ added to a pixel. The loss is:
+\begin{equation*}
+\mathcal{L} = (\epsilon - \epsilon_\theta(x_t, t))^2
+\end{equation*}
+Let the true added noise be $\epsilon = 0.5$ and the network prediction be $\epsilon_\theta = 0.3$.
+Let us compute the loss and the local gradient with respect to the network prediction:
+\begin{enumerate}
+    \item Compute the loss:
+    \begin{equation*}
+    \mathcal{L} = (0.5 - 0.3)^2 = 0.2^2 = 0.04
+    \end{equation*}
+    \item Compute the derivative of the loss with respect to the prediction $\epsilon_\theta$:
+    \begin{equation}
+    \frac{\partial \mathcal{L}}{\partial \epsilon_\theta} = 2(\epsilon_\theta - \epsilon) = 2(0.3 - 0.5) = -0.4
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given true noise $\epsilon = -1.0$ and network prediction $\epsilon_\theta = -0.8$, compute the loss $\mathcal{L}$ and the gradient $\frac{\partial \mathcal{L}}{\partial \epsilon_\theta}$.
+    \item Explain why the loss gradient has a negative sign when the model's prediction is smaller than the true noise.
+\end{enumerate}
+
+\newpage
+

@@ -1,0 +1,72 @@
+\chapter*{Preface}
+\addcontentsline{toc}{chapter}{Preface}
+
+Welcome to this workbook. The goal is simple: to help you understand how modern AI models work by tracing their math by hand. 
+
+Today, most of us learn AI by writing code. We import PyTorch, load pre-trained models, and call standard functions. This works great for building applications, but it makes it easy to treat layers and operations as black boxes. When you only interact with models through code, it is easy to miss the physical and mathematical logic of how tensors change shape, how weights update, or how gradients flow. 
+
+Doing the arithmetic yourself on paper is a practical way to break down that complexity. When you calculate small matrix products, attention scores, or diffusion updates by hand, the abstractions disappear, leaving you with simple additions and multiplications.
+
+\section*{How the Book is Structured}
+
+This workbook is split into 30 chapters, organized as follows:
+
+\begin{itemize}
+    \item \textbf{Chapter 1 (Introduction):} An overview of what Generative AI is and the role of mathematics.
+    \item \textbf{Chapters 2--7 (Foundations):} Fundamental matrix math, the evolution from language to tensors, probability foundations, text tokenization, next-token training theory, attention mechanisms, and normalization layers.
+    \item \textbf{Chapters 8--12 (Calculus \& Transformer Block):} Calculus, gradients, backpropagation, activation functions, decoding algorithms, and a complete end-to-end mathematical capstone trace of a single-layer Transformer block.
+    \item \textbf{Chapters 13--16 (Alternative Sequences \& Scaling):} Recurrent sequence loops (like RNNs and LSTMs), Mixture of Experts (MoE) routing, vector databases, and RLHF alignment algorithms.
+    \item \textbf{Chapters 17--20 (Latent \& Diffusion Models):} Image diffusion, the probabilistic bridge between VAEs and diffusion, active model training loops, and a comparative analysis across model families.
+    \item \textbf{Chapters 21--24 (Systems \& Optimization):} Multimodal foundations (including video and audio projections), agentic workflows (optional), advanced deep learning foundations (GANs, caching, PPL), and building a GPT from scratch (nanoGPT).
+    \item \textbf{Chapters 25--30 (Advanced Projections, Search \& Interview Prep):} PyTorch runtimes, KV cache compression and TurboQuant, a mathematical paper-reading guide, mastering LLM whiteboard interview questions, test-time reasoning (CoT/ToT search), and parallel generation inference acceleration.
+\end{itemize}
+
+\section*{Roadmaps and Learning Pathways}
+
+Generative AI covers a wide mathematical landscape. Depending on your current level and goals, you do not need to read this book cover-to-cover. This workbook features a core beginner mathematical spine, alongside advanced systems and adjacent engineering chapters that are optional but highly valuable for professional practice. We recommend following one of these custom pathways:
+
+\subsection*{The Beginner's Core Pathway (150-page foundation)}
+If you are new to the math of AI, follow this sequence:
+\begin{enumerate}
+    \item \textbf{Chapter 2 (Matrix Algebra)}: Learn how grids of numbers shape spatial vectors.
+    \item \textbf{Chapter 3 (Probability Foundations)}: Understand expectations, distributions, and sampling.
+    \item \textbf{Chapter 4 (Tokenization)}: Map tokens to continuous vector lookup coordinates.
+    \item \textbf{Chapter 5 (Likelihood \& Next-Token prediction)}: Connect text sequences to probabilities.
+    \item \textbf{Chapter 6 (Attention Deep Dive)}: Trace query-key-value scores.
+    \item \textbf{Chapter 8 (Calculus \& Backpropagation)}: Learn how gradients adjust parameters.
+    \item \textbf{Chapter 12 (Anatomy of a Transformer block)}: The capstone synthesis of all modules.
+\end{enumerate}
+
+\subsection*{The LLM-Only Specialist Pathway}
+If you want to focus entirely on language models, agentic workflows, and optimization:
+\begin{itemize}
+    \item Read Chapters 1--12 $\to$ Chapter 14 (Mixture of Experts) $\to$ Chapter 16 (DPO/Alignment) $\to$ Chapter 24 (nanoGPT Code Walkthrough) $\to$ Chapter 26 (KV Cache Compression).
+\end{itemize}
+
+\subsection*{The Generative Vision \& Diffusion Pathway}
+If your interest is image, video, and 3D generation:
+\begin{itemize}
+    \item Read Chapters 1--3 (Foundations) $\to$ Chapters 8--9 (Calculus \& Loss) $\to$ Chapter 17 (Diffusion Introductions) $\to$ Chapter 18 (VAE \& Diffusion Bridge) $\to$ Chapter 27 (Multimodal Projections) $\to$ Chapter 28 (3D Gaussian Splatting).
+\end{itemize}
+
+\subsection*{Reading Guide for the Exercises}
+Every exercise contains a \textbf{Prerequisite Box} at the start, indicating which math foundations you must know before attempting it. At the end of each chapter, you will find a \textbf{What This Unlocks} summary, describing what downstream models or techniques this mathematics makes accessible to you.
+
+\section*{Format of the Exercises}
+
+Each of the \textbf{114 exercises} is organized into four parts:
+\begin{enumerate}
+    \item \textbf{The Concept:} The math formulas written out clearly.
+    \item \textbf{Why It Matters:} The practical role the operation plays in actual models.
+    \item \textbf{Solved Step-by-Step Example:} A worked numerical example with simple, non-zero values.
+    \item \textbf{Practice Worksheet:} A matching question for you to solve on your own.
+\end{enumerate}
+
+To make self-study easier, I have included two appendices:
+\begin{itemize}
+    \item \textbf{Appendix A (Worksheet Solutions):} The complete step-by-step arithmetic solutions for every worksheet question, so you can check your work.
+    \item \textbf{Appendix B (Mathematical Lookup Tables):} Pre-calculated lookup tables for logarithms, exponentials, sigmoids, and tangents. You can solve all the exercises using only a pencil and paper without needing a calculator.
+\end{itemize}
+
+I hope this book helps you build a solid, practical understanding of deep learning.
+

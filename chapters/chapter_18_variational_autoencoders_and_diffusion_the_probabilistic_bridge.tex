@@ -1,0 +1,106 @@
+\chapter{Variational Autoencoders \& Diffusion: The Probabilistic Bridge}
+
+\subsection*{Prerequisite Box}
+Before reading this chapter, you should be comfortable with:
+\begin{itemize}
+    \item Gaussian distributions and expectations (Chapter 3).
+    \item Basic neural network architectures.
+\end{itemize}
+
+\section{The Core Concept: Continuous Latents and Noise}
+While autoregressive models generate discrete tokens step-by-step, image and audio models generate continuous data (like pixels or audio samples). Two primary frameworks govern continuous generation: mapping data to a low-dimensional Gaussian code space (VAEs) and progressively adding/removing Gaussian static (Diffusion).
+
+\subsection*{1. Variational Autoencoders (VAEs)}
+A VAE maps high-dimensional input data $x$ (e.g. a $64 \times 64$ image) to a low-dimensional vector space $z \in \mathbb{R}^k$ called \textbf{latent space}.
+\begin{itemize}
+    \item \textbf{The Encoder posterior:} $q_\phi(z \mid x) = \mathcal{N}(\mu(x), \sigma^2(x) I)$. The encoder outputs the mean $\mu$ and variance $\sigma^2$ coordinates for $x$.
+    \item \textbf{The Decoder likelihood:} $p_\theta(x \mid z)$. The decoder takes a sampled coordinate $z$ and reconstructs the image.
+    \item \textbf{The Reparameterization Trick:} Because sampling $z \sim q(z \mid x)$ is a non-differentiable step, we cannot backpropagate gradients. The trick splits the random step:
+    \begin{equation}
+    z = \mu(x) + \sigma(x) \odot \epsilon, \quad \text{where } \epsilon \sim \mathcal{N}(0, I)
+    \end{equation}
+    Since $\epsilon$ is a constant random input, gradients can flow freely through $\mu$ and $\sigma$ back to the encoder weights during training.
+    \item \textbf{The Evidence Lower Bound (ELBO):} The VAE training loss minimizes the ELBO:
+    \begin{equation}
+    \mathcal{L}_{\text{VAE}} = -\mathbb{E}_{q_\phi(z \mid x)}[\log p_\theta(x \mid z)] + D_{\text{KL}}(q_\phi(z \mid x) \parallel p(z))
+    \end{equation}
+    The first term is the \textbf{reconstruction loss} (forcing the decoded image to match the input). The second term is the \textbf{KL regularization} (forcing the encoder's outputs to form a smooth standard Gaussian $\mathcal{N}(0, I)$, ensuring no gaps exist in our coordinate space).
+\end{itemize}
+
+\subsubsection*{Wikipedia-Free Concept: Why "Evidence Lower Bound" (ELBO)?}
+Calculating the exact probability of an image $\log p(x)$ requires integrating over every single possible hidden state $z$ (pose, lighting, color combinations): $\log p(x) = \log \int p(x,z) dz$. This is mathematically impossible (intractable) because there are infinite combinations. The ELBO (Evidence Lower Bound) is a "safety net". Instead of calculating the height of the mountain peak directly, we calculate a lower shelf that we know is below the peak. By pushing this shelf higher (maximizing ELBO), we mathematically force the actual probability $\log p(x)$ (the evidence) to rise alongside it.
+
+\subsection*{2. Diffusion Models}
+Instead of compressing data to a latent space, Diffusion models keep the data at full dimension but corrupt it step-by-step.
+\begin{itemize}
+    \item \textbf{Forward Process (Noising):} Gradually adds Gaussian noise $\epsilon \sim \mathcal{N}(0, I)$ to an image $x_0$ over $T$ steps according to a noise schedule $\beta_t$:
+    \begin{equation}
+    x_t = \sqrt{\bar{\alpha}_t} x_0 + \sqrt{1 - \bar{\alpha}_t} \epsilon
+    \end{equation}
+    where $\alpha_t = 1 - \beta_t$ and $\bar{\alpha}_t = \prod_{s=1}^t \alpha_s$.
+    \item \textbf{Reverse Process (Denoising):} The model learns a network $\epsilon_\theta(x_t, t)$ to predict the added noise pattern $\epsilon$.
+    \item \textbf{Training Objective:} We optimize the Mean Squared Error between the actual added noise $\epsilon$ and the predicted noise:
+    \begin{equation}
+    \mathcal{L}_{\text{diffusion}} = \mathbb{E}_{x_0, \epsilon, t} \left[ \| \epsilon - \epsilon_\theta(x_t, t) \|^2 \right]
+    \end{equation}
+    \item \textbf{Inference Sampling:} To generate a new image, we sample pure Gaussian noise $x_T \sim \mathcal{N}(0, I)$ and use the predicted noise at each step to subtract static, running the process backward from $t=T$ down to $t=0$.
+\end{itemize}
+
+\subsection*{What This Unlocks}
+After mastering this chapter, you can now understand:
+\begin{itemize}
+    \item Why we use KL divergence in latent distributions.
+    \item The math behind diffusion noise schedules (Chapter 17).
+    \item How Latent Diffusion Models (like Stable Diffusion) combine VAEs and Diffusion by running the diffusion denoising loop inside the VAE's latent space to save compute.
+\end{itemize}
+
+\section{Exercise 87: Reparameterization Trick Gradient Check}
+
+\subsection*{Solved Step-by-Step Example}
+Consider a VAE encoder outputting $\mu = 1.2$ and $\sigma = 0.5$. We draw a noise sample $\epsilon = -0.4$.
+Let us compute the latent code $z$ and find the local derivatives:
+\begin{enumerate}
+    \item Compute $z$:
+    \begin{equation*}
+    z = \mu + \sigma \cdot \epsilon = 1.2 + (0.5 \times -0.4) = 1.2 - 0.2 = 1.0
+    \end{equation*}
+    \item Compute local partial derivatives:
+    \begin{equation}
+    \frac{\partial z}{\partial \mu} = 1, \quad \frac{\partial z}{\partial \sigma} = \epsilon = -0.4
+    \end{equation}
+    These local derivatives are constant and well-defined, allowing upstream gradients to flow back to encoder weights.
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given $\mu = -0.5$, $\sigma = 0.8$, and sampled noise $\epsilon = 1.5$, calculate $z$ and the local partial derivatives $\frac{\partial z}{\partial \mu}$ and $\frac{\partial z}{\partial \sigma}$.
+    \item Why is it impossible to calculate gradients if we sample $z$ directly from $\mathcal{N}(\mu, \sigma^2 I)$ without the reparameterization trick?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 88: DDPM Forward Noise Step}
+
+\subsection*{Solved Step-by-Step Example}
+Let a 1D pixel value be $x_0 = 0.8$. The noise schedule at step $t$ has $\bar{\alpha}_t = 0.64$. We sample a random noise value $\epsilon = -1.2$.
+Let us calculate the noisy state $x_t$:
+\begin{enumerate}
+    \item Calculate coefficients:
+    \begin{itemize}
+        \item Signal scale: $\sqrt{\bar{\alpha}_t} = \sqrt{0.64} = 0.8$.
+        \item Noise scale: $\sqrt{1 - \bar{\alpha}_t} = \sqrt{1 - 0.64} = \sqrt{0.36} = 0.6$.
+    \end{itemize}
+    \item Calculate $x_t$:
+    \begin{equation}
+    x_t = \sqrt{\bar{\alpha}_t} x_0 + \sqrt{1 - \bar{\alpha}_t} \epsilon = (0.8 \times 0.8) + (0.6 \times -1.2) = 0.64 - 0.72 = -0.08
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given initial image state $x_0 = 1.0$, noise schedule parameter $\bar{\alpha}_t = 0.81$, and sampled noise $\epsilon = 0.5$, compute $x_t$ step-by-step.
+    \item As $t \to T$, $\bar{\alpha}_t \to 0$. Explain what happens to the signal scale $\sqrt{\bar{\alpha}_t}$ and the image state $x_t$. What distribution does $x_t$ converge to?
+\end{enumerate}
+
+\newpage
+

@@ -1,0 +1,673 @@
+\chapter{Mastering LLM Interview Questions}
+
+\section{The Bar for LLM Engineering Interviews}
+Interviews for Large Language Model (LLM) engineering roles at top-tier companies (such as Google, NVIDIA, Meta, Microsoft, and OpenAI) differ significantly from standard software engineering interviews. While standard roles focus on general coding patterns and algorithms, LLM engineering interviews focus deeply on model architecture, numerical stability, optimization, and resource constraints. 
+
+To succeed, you cannot simply treat deep learning frameworks as abstract packages. You are expected to draw architecture diagrams, write out exact tensor dimensions, explain gradient behaviors, and compute parameter and memory counts on a whiteboard. 
+
+This workbook was specifically written to bridge the gap between high-level code syntax and low-level mathematical implementation. By practicing these exercises with pencil and paper, you build the precise, physical intuition required to answer these whiteboard questions.
+
+\section{Mapping the 100+ Interview Questions}
+The repository \texttt{llmgenai/LLMInterviewQuestions} curates real-world interview questions from top companies. The table below maps these interview categories to the chapters and exercises in this book, showing how your hand calculations directly translate to interview readiness:
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{|l|p{6.5cm}|l|}
+\hline
+\textbf{Interview Category} & \textbf{Core Interview Question Example} & \textbf{Book Chapter \& Exercises} \\ \hline
+\textbf{LLM Basics} & Difference between predictive/discriminative and generative AI & Chapter 1 \\ \hline
+\textbf{Tokenization} & How Byte-Pair Encoding (BPE) tokenizers work and build vocabularies & Chapter 4 (Ex. 4--7) \\ \hline
+\textbf{Attention Mechanics} & Deriving attention scaling factor $1/\sqrt{d_k}$ and multi-head dimensions & Chapter 6 (Ex. 8--14) \\ \hline
+\textbf{Position Coding} & Rotary Positional Embeddings (RoPE) relative properties & Chapter 7 (Ex. 15, 17) \\ \hline
+\textbf{Normalization} & Why LayerNorm is preferred over BatchNorm in NLP seq tasks & Chapter 7 (Ex. 16, 18, 19) \\ \hline
+\textbf{MLP \& Backprop} & How gradients flow through activations (ReLU, GeLU, Softmax) & Chapter 8 (Ex. 83--84) and Chapter 9 (Ex. 22--34) \\ \hline
+\textbf{Decoding \& Search} & Impact of Temperature, Top-k, and Top-p sampling & Chapter 10 (Ex. 35--39) \\ \hline
+\textbf{Vector Search} & Calculating Cosine vs. Dot Product similarity in vector databases & Chapter 15 (Ex. 48) \\ \hline
+\textbf{Quantization} & Symmetric vs. Asymmetric INT8 scale and zero-point math & Chapter 15 (Ex. 46), Chapter 23 (Ex. 68), or Chapter 26 (Ex. 75) \\ \hline
+\textbf{Alignment (RLHF)} & Math of PPO and DPO loss functions & Chapter 16 (Ex. 49--51) \\ \hline
+\textbf{Diffusion Models} & Forward noise process and reverse denoising calculations & Chapter 17 (Ex. 54--56A) \\ \hline
+\textbf{Interpretability} & Superposition and Sparse Autoencoders (SAEs) mechanics & Chapter 23 (Ex. 70--71) \\ \hline
+\textbf{State Space Models} & Recurrent loops (RNNs, LSTMs) vs. Parallelizable Attention & Chapter 13 (Ex. 41) \\ \hline
+\textbf{Parameter Counting} & Exact calculation of active weights in a Transformer block & Chapter 24 (Ex. 72) \\ \hline
+\textbf{Inference Optimization} & KV Cache shape tracking and computational savings & Chapter 26 (Ex. 74) or Chapter 23 (Ex. 61) \\ \hline
+\textbf{Test-Time Reasoning} & o1/R1 inference search, Chain-of-Thought, and Tree of Thoughts & Chapter 31 (Ex. 97--98) \\ \hline
+\end{tabular}
+\caption{Mapping of LLM Interview Topics to Hand-Calculation Exercises}
+\label{tab:interview_map}
+\end{table}
+
+\newpage
+
+\section{Whiteboard Case Studies \& Detailed Derivations}
+
+In the sections below, we expand on the key categories of LLM interview questions, detailing the exact whiteboard answers, derivations, and code snippets you should produce to impress top-tier interviewers.
+
+\subsection{Category 1: Attention Mechanics \& Tensor Dimensions}
+
+\subsubsection*{Question 1: Explain the attention scale factor and prove its mathematical derivation.}
+\textbf{The Question:} Why is the dot product of Queries and Keys scaled by the square root of the head dimension ($1/\sqrt{d_k}$)? What happens if we omit it? \\
+\textbf{Derivation:}
+Assume the components of a Query vector $q \in \mathbb{R}^{d_k}$ and a Key vector $k \in \mathbb{R}^{d_k}$ are independent random variables, each with mean $\mu = 0$ and variance $\sigma^2 = 1$. The dot product is:
+\begin{equation*}
+s = q \cdot k = \sum_{i=1}^{d_k} q_i k_i
+\end{equation*}
+To find the mean and variance of this dot product $s$, we first analyze the individual terms $z_i = q_i k_i$. Because $q_i$ and $k_i$ are independent:
+\begin{equation*}
+E[z_i] = E[q_i k_i] = E[q_i]E[k_i] = (0)(0) = 0
+\end{equation*}
+Now we calculate the variance of $z_i$:
+\begin{align*}
+\text{Var}(z_i) &= E[z_i^2] - (E[z_i])^2 \\
+&= E[q_i^2 k_i^2] - 0 \\
+&= E[q_i^2] E[k_i^2]
+\end{align*}
+Using the identity $E[X^2] = \text{Var}(X) + (E[X])^2$, we have $E[q_i^2] = 1 + 0^2 = 1$ and $E[k_i^2] = 1 + 0^2 = 1$. Therefore:
+\begin{equation*}
+\text{Var}(z_i) = (1)(1) = 1
+\end{equation*}
+Since $s = \sum_{i=1}^{d_k} z_i$ and all $z_i$ are independent, the variance of the sum is the sum of the variances:
+\begin{equation*}
+\text{Var}(s) = \sum_{i=1}^{d_k} \text{Var}(z_i) = d_k
+\end{equation*}
+This means that as the head dimension $d_k$ grows, the variance of the raw attention logits scales linearly with $d_k$. For a standard head dimension $d_k = 128$, the standard deviation is $\sqrt{128} \approx 11.3$. This leads to extremely large logit values in the attention matrix. 
+
+When we pass these unscaled logits into the Softmax function:
+\begin{equation*}
+\text{Softmax}(x)_i = \frac{e^{x_i}}{\sum_j e^{x_j}}
+\end{equation*}
+the largest values dominate the denominator, causing the Softmax output to saturate (i.e., one element becomes close to $1.0$, while the rest drop to $0.0$). The derivative of Softmax with respect to its logits $x_i$ is given by:
+\begin{equation*}
+\frac{\partial \text{Softmax}(x)_i}{\partial x_j} = \text{Softmax}(x)_i (\delta_{ij} - \text{Softmax}(x)_j)
+\end{equation*}
+If $\text{Softmax}(x)_i \approx 1$, then $\delta_{ii} - \text{Softmax}(x)_i \approx 0 \implies$ the gradient drops to zero. This causes vanishing gradients during backpropagation, halting the training of the query, key, and value projection layers. By dividing the dot product by $\sqrt{d_k}$, we normalize the variance of the logits to $1.0$, preserving healthy gradients:
+\begin{equation*}
+\text{Var}\left( \frac{q \cdot k}{\sqrt{d_k}} \right) = \frac{1}{d_k} \text{Var}(q \cdot k) = \frac{d_k}{d_k} = 1.0
+\end{equation*}
+
+\subsubsection*{Question 2: Trace the tensor shapes of Multi-Head Attention (MHA) during a forward pass.}
+\textbf{The Question:} Draw the step-by-step tensor shapes during Multi-Head Attention. Assume batch size $B$, sequence length $T$, hidden dimension $d$, and number of heads $h$. \\
+\textbf{Whiteboard Tensor Shape Walkthrough:}
+\begin{enumerate}
+    \item \textbf{Input Tensor $X$:} Shape is \texttt{(B, T, d)}.
+    \item \textbf{Linear Projections ($Q, K, V$):} We multiply $X$ by projection weights $W_q, W_k, W_v \in \mathbb{R}^{d \times d}$:
+    \begin{equation*}
+    Q = X W_q, \quad K = X W_k, \quad V = X W_v \quad \implies \text{Shape: } \texttt{(B, T, d)}
+    \end{equation*}
+    \item \textbf{Head Split:} We reshape the hidden dimension $d$ into number of heads $h$ and head dimension $d_k = d/h$:
+    \begin{equation*}
+    \text{Shape: } \texttt{(B, T, h, d\_k)}
+    \end{equation*}
+    \item \textbf{Transpose for Parallel Attention:} We swap the sequence length $T$ and head dimension $h$ to perform batch matrix multiplication over the heads:
+    \begin{equation*}
+    Q, K, V \to \text{Shape: } \texttt{(B, h, T, d\_k)}
+    \end{equation*}
+    \item \textbf{Attention Score Matrix ($Q K^T$):} We multiply Queries by the transpose of Keys. The transpose swaps the last two dimensions of $K$, changing its shape from \texttt{(B, h, T, d\_k)} to \texttt{(B, h, d\_k, T)}:
+    \begin{equation*}
+    S = Q K^T \implies \text{Shape: } \texttt{(B, h, T, T)}
+    \end{equation*}
+    Each head now contains a $T \times T$ similarity matrix representing how much each token attends to every other token.
+    \item \textbf{Softmax and Scale:} The shapes remain unchanged:
+    \begin{equation*}
+    A = \text{Softmax}\left(\frac{S}{\sqrt{d_k}}\right) \implies \text{Shape: } \texttt{(B, h, T, T)}
+    \end{equation*}
+    \item \textbf{Attention Weighted Values ($A V$):} We multiply the attention matrix $A$ by the Values tensor $V$ of shape \texttt{(B, h, T, d\_k)}:
+    \begin{equation*}
+    O = A V \implies \text{Shape: } \texttt{(B, h, T, d\_k)}
+    \end{equation*}
+    \item \textbf{Transpose and Concatenate:} We swap dimensions back to group the sequence tokens together:
+    \begin{equation*}
+    O \to \text{Shape: } \texttt{(B, T, h, d\_k)} \to \text{Flatten last two dims: } \texttt{(B, T, d)}
+    \end{equation*}
+    \item \textbf{Output Projection:} We multiply by output projection weights $W_o \in \mathbb{R}^{d \times d}$:
+    \begin{equation*}
+    Y = O_{\text{flat}} W_o \implies \text{Shape: } \texttt{(B, T, d)}
+    \end{equation*}
+\end{enumerate}
+
+\newpage
+
+\subsection{Category 2: Layer Normalization \& Optimization}
+
+\subsubsection*{Question 3: Derive LayerNormalization and compare it mathematically to BatchNorm.}
+\textbf{The Question:} What is the mathematical formulation of LayerNormalization (LayerNorm) and why is it preferred over BatchNormalization (BatchNorm) in LLMs? \\
+\textbf{Whiteboard Formulation:}
+Given an input vector $x \in \mathbb{R}^d$ representing a single token embedding, LayerNorm computes:
+\begin{align*}
+\mu &= \frac{1}{d} \sum_{i=1}^d x_i \\
+\sigma^2 &= \frac{1}{d} \sum_{i=1}^d (x_i - \mu)^2 \\
+\hat{x}_i &= \frac{x_i - \mu}{\sqrt{\sigma^2 + \epsilon}} \\
+y_i &= \gamma_i \hat{x}_i + \beta_i
+\end{align*}
+where $\gamma, \beta \in \mathbb{R}^d$ are learnable scale and shift parameters, and $\epsilon$ is a small constant to prevent division by zero.
+
+\textbf{BatchNorm vs. LayerNorm Comparison:}
+\begin{enumerate}
+    \item \textbf{Dimension of Reduction:} 
+    BatchNorm normalizes features *across the batch dimension* for each individual channel. LayerNorm normalizes features *across the hidden/channel dimension* for each individual token.
+    \item \textbf{Variable Sequence Lengths:} 
+    In NLP, sentences in a batch have different lengths. BatchNorm struggles because padding tokens distort the batch mean $\mu_B$ and batch variance $\sigma^2_B$. LayerNorm normalizes each token independently of other tokens, making it completely invariant to sequence lengths or padding.
+    \item \textbf{Inference Consistency:} 
+    BatchNorm requires storing running averages of batch means and variances during training to use at inference. If the inference batch size is $1$, BatchNorm must use these statistics. LayerNorm performs the same mathematical calculations at both training and inference time, leading to more stable deployments.
+\end{enumerate}
+
+\subsubsection*{Question 4: What is RMSNorm and why is it used in models like LLaMA?}
+\textbf{The Question:} Explain Root Mean Square Normalization (RMSNorm). How does it save computational overhead while maintaining model performance? \\
+\textbf{Mathematical Explanation:}
+RMSNorm is a simplified variant of LayerNorm. It operates under the hypothesis that the centering operation (subtracting the mean $\mu$) can be omitted without hurting stability. RMSNorm only scales the inputs by their root mean square:
+\begin{align*}
+\text{RMS}(x) &= \sqrt{\frac{1}{d} \sum_{i=1}^d x_i^2 + \epsilon} \\
+\hat{x}_i &= \frac{x_i}{\text{RMS}(x)} \\
+y_i &= \gamma_i \hat{x}_i
+\end{align*}
+By removing the mean calculations, RMSNorm:
+*   Reduces the number of reduction passes over the tensor (we only compute the sum of squares, rather than computing the sum, then computing the sum of squared differences).
+*   Saves memory bandwidth on hardware accelerators.
+*   Reduces parameters by omitting the bias parameter $\beta$. LLaMA 1, 2, and 3 use RMSNorm instead of LayerNorm for this reason.
+
+\subsection{Category 3: Model Alignment \& RLHF}
+
+\subsubsection*{Question 5: Derive the mathematical loss of Direct Preference Optimization (DPO).}
+\textbf{The Question:} What is the mathematical formulation of DPO, and how does it optimize policy parameters directly without training a reward model? \\
+\textbf{Derivation:}
+In reinforcement learning with human feedback (RLHF), we define a reward model $r_\phi(x, y)$ that scores response $y$ to prompt $x$. The Bradley-Terry preference model defines the probability that response $y_w$ is preferred over $y_l$ as:
+\begin{equation*}
+P(y_w \succ y_l | x) = \sigma(r(x, y_w) - r(x, y_l))
+\end{equation*}
+The goal is to maximize the expected reward of our policy model $\pi_\theta(y|x)$ while penalizing deviations from the reference model $\pi_{\text{ref}}(y|x)$ using KL divergence:
+\begin{equation*}
+\max_{\pi_\theta} E_{y \sim \pi_\theta} [r(x, y)] - \beta \mathbb{D}_{\text{KL}}(\pi_\theta(y|x) \parallel \pi_{\text{ref}}(y|x))
+\end{equation*}
+We can solve this optimization problem analytically to express the optimal policy $\pi^*$ in terms of the reward $r(x, y)$ and partition function $Z(x)$:
+\begin{align*}
+\pi^*(y|x) &= \frac{1}{Z(x)} \pi_{\text{ref}}(y|x) \exp\left( \frac{r(x, y)}{\beta} \right) \\
+\implies \ln \frac{\pi^*(y|x)}{\pi_{\text{ref}}(y|x)} &= \frac{r(x, y)}{\beta} - \ln Z(x)
+\end{align*}
+Solving for the reward $r(x, y)$ gives:
+\begin{equation*}
+r(x, y) = \beta \ln \frac{\pi^*(y|x)}{\pi_{\text{ref}}(y|x)} + \beta \ln Z(x)
+\end{equation*}
+We now substitute this expression for the reward directly into the Bradley-Terry preference probability:
+\begin{align*}
+P(y_w \succ y_l | x) &= \sigma\left( r(x, y_w) - r(x, y_l) \right) \\
+&= \sigma\left( \left(\beta \ln \frac{\pi_\theta(y_w|x)}{\pi_{\text{ref}}(y_w|x)} + \beta \ln Z(x)\right) - \left(\beta \ln \frac{\pi_\theta(y_l|x)}{\pi_{\text{ref}}(y_l|x)} + \beta \ln Z(x)\right) \right) \\
+&= \sigma\left( \beta \ln \frac{\pi_\theta(y_w|x)}{\pi_{\text{ref}}(y_w|x)} - \beta \ln \frac{\pi_\theta(y_l|x)}{\pi_{\text{ref}}(y_l|x)} \right)
+\end{align*}
+Note that the partition function $Z(x)$ cancels out! This is the core breakthrough of DPO. We can now write a direct binary cross-entropy loss function over our dataset of preferred response $y_w$ and rejected response $y_l$:
+\begin{equation*}
+L_{\text{DPO}}(\theta) = -E_{(x, y_w, y_l) \sim D} \left[ \ln \sigma \left( \beta \ln \frac{\pi_\theta(y_w|x)}{\pi_{\text{ref}}(y_w|x)} - \beta \ln \frac{\pi_\theta(y_l|x)}{\pi_{\text{ref}}(y_l|x)} \right) \right]
+\end{equation*}
+This loss is optimized using standard gradient descent directly on the policy network $\pi_\theta$, removing the need to train a reward model, value network, or run active reinforcement learning sample generation.
+
+\subsection{Category 4: Inference Optimization \& Memory}
+
+\subsubsection*{Question 6: Prove how KV Caching reduces decoding complexity from $O(T^2)$ to $O(T)$.}
+\textbf{The Question:} What is KV Caching? Write down the mathematical shapes of the tensors before and after applying KV caching, and explain how it accelerates inference. \\
+\textbf{Whiteboard Proof:}
+During autoregressive generation, we generate one token at a time. To generate token $t+1$, we need the hidden state representation of all previous tokens $1, \dots, t$. 
+
+If we do not cache values:
+To calculate the attention for token $t+1$, we must compute:
+\begin{equation*}
+Q = X W_q, \quad K = X W_k, \quad V = X W_v \quad \text{where } X \in \mathbb{R}^{t \times d}
+\end{equation*}
+The matrix multiplication $Q K^T$ requires computing dot products for all $t$ tokens, which takes $O(t^2 d)$ operations. Summing this over a generation length of $T$ tokens yields a cumulative complexity of:
+\begin{equation*}
+\sum_{t=1}^T O(t^2 d) = O(T^3 d) \text{ operations (without caching)}
+\end{equation*}
+
+With KV Caching:
+We recognize that the key and value projections for tokens $1, \dots, t-1$ do not change as we generate token $t$. We store these computed vectors in memory:
+\begin{align*}
+K_{\text{cache}} &= [k_1, k_2, \dots, k_{t-1}] \in \mathbb{R}^{(t-1) \times d_k} \\
+V_{\text{cache}} &= [v_1, v_2, \dots, v_{t-1}] \in \mathbb{R}^{(t-1) \times d_k}
+\end{align*}
+When processing the new token $x_t \in \mathbb{R}^{1 \times d}$, we only project:
+\begin{equation*}
+q_t = x_t W_q, \quad k_t = x_t W_k, \quad v_t = x_t W_v \quad \text{where } q_t, k_t, v_t \in \mathbb{R}^{1 \times d_k}
+\end{equation*}
+We then append $k_t$ and $v_t$ to our cached tensors:
+\begin{align*}
+K_{\text{new}} &= [K_{\text{cache}}; k_t] \in \mathbb{R}^{t \times d_k} \\
+V_{\text{new}} &= [V_{\text{cache}}; v_t] \in \mathbb{R}^{t \times d_k}
+\end{align*}
+We now compute the attention scores using only the single query vector $q_t$:
+\begin{equation*}
+S_t = q_t K_{\text{new}}^T \implies (1 \times d_k) \times (d_k \times t) = (1 \times t) \text{ shape}
+\end{equation*}
+This requires only $O(t d_k)$ operations. Summing this over a generation of $T$ tokens yields:
+\begin{equation*}
+\sum_{t=1}^T O(t d_k) = O(T^2 d_k) \text{ operations (with caching)}
+\end{equation*}
+Thus, KV caching reduces the time complexity of the decoding phase by a factor of $T$, converting quadratic compute scaling to linear compute scaling per token.
+
+\subsection{Category 5: Model Compression \& Quantization}
+
+\subsubsection*{Question 7: Derive symmetric and asymmetric INT8 quantization formulas.}
+\textbf{The Question:} What is the mathematical formulation of INT8 model quantization? Detail the difference between symmetric and asymmetric quantization, showing how to calculate scale ($S$) and zero-point ($Z$). \\
+\textbf{Whiteboard Derivation:}
+Quantization maps high-precision floating-point numbers $x \in [r_{\text{min}}, r_{\text{max}}]$ to discrete 8-bit integers $q \in [q_{\text{min}}, q_{\text{max}}]$ (where for INT8, the range is $[-128, 127]$ or $[0, 255]$ for UINT8).
+
+\textbf{1. Asymmetric Quantization:}
+Asymmetric quantization maps the float range $[r_{\text{min}}, r_{\text{max}}]$ to the integer range $[q_{\text{min}}, q_{\text{max}}]$ using a scale $S$ and an integer zero-point $Z$:
+\begin{equation*}
+q = \text{round}\left( \frac{x}{S} \right) + Z
+\end{equation*}
+To preserve the values of $r_{\text{min}}$ and $r_{\text{max}}$ exactly under this mapping:
+\begin{align*}
+r_{\text{max}} &= S (q_{\text{max}} - Z) \\
+r_{\text{min}} &= S (q_{\text{min}} - Z)
+\end{align*}
+Subtracting these two equations allows us to solve for scale $S$:
+\begin{equation*}
+S = \frac{r_{\text{max}} - r_{\text{min}}}{q_{\text{max}} - q_{\text{min}}}
+\end{equation*}
+Substituting $S$ back into the second equation yields the formula for the zero-point $Z$:
+\begin{equation*}
+Z = \text{round}\left( \frac{-r_{\text{min}}}{S} \right) + q_{\text{min}}
+\end{equation*}
+We constrain $Z$ to be an integer within the range $[q_{\text{min}}, q_{\text{max}}]$ so that the float value $0.0$ is represented exactly without rounding errors.
+
+To dequantize $q$ back to a float:
+\begin{equation*}
+\hat{x} = S(q - Z)
+\end{equation*}
+
+\textbf{2. Symmetric Quantization:}
+Symmetric quantization forces the zero-point to be $Z = 0$, meaning the float range is mapped symmetrically around zero. We define the maximum absolute value of the float range:
+\begin{equation*}
+r_{\text{max\_abs}} = \max(|r_{\text{min}}|, |r_{\text{max}}|)
+\end{equation*}
+For signed INT8 (range $[-127, 127]$), the scale $S$ is calculated as:
+\begin{equation*}
+S = \frac{r_{\text{max\_abs}}}{q_{\text{max}}} = \frac{r_{\text{max\_abs}}}{127}
+\end{equation*}
+The quantization formula simplifies to:
+\begin{equation*}
+q = \text{round}\left( \frac{x}{S} \right)
+\end{equation*}
+And dequantization is:
+\begin{equation*}
+\hat{x} = S \cdot q
+\end{equation*}
+Symmetric quantization is computationally faster because it eliminates the subtraction of $Z$ during matrix multiplications, but it can waste resolution if the float distribution is highly asymmetric (e.g., all positive values).
+
+\subsection{Category 6: Mechanistic Interpretability \& Superposition}
+
+\subsubsection*{Question 8: Explain the phenomenon of superposition and how SAEs work.}
+\textbf{The Question:} What is feature superposition? Why do models store more features than they have hidden dimensions? How do Sparse Autoencoders (SAEs) help reconstruct these features? \\
+\textbf{Mathematical Explanation:}
+Let a model have a hidden layer $h \in \mathbb{R}^d$. Suppose the model needs to represent $M$ independent features $f_1, \dots, f_M \in [0, 1]$ where $M > d$. 
+
+According to traditional representation theory, we can represent at most $d$ orthogonal features in a $d$-dimensional space. If the model represents features orthogonally:
+\begin{equation*}
+h = \sum_{i=1}^d f_i w_i \quad \text{where } w_i^T w_j = \delta_{ij}
+\end{equation*}
+However, empirical research shows that neural networks can represent $M \gg d$ features by using non-orthogonal direction vectors $w_i$. This is called **superposition**. The representation is:
+\begin{equation*}
+h = \sum_{i=1}^M f_i w_i
+\end{equation*}
+Because the vectors $w_i$ are not orthogonal, projecting $h$ along $w_i$ yields feature interference (noise) from other active features:
+\begin{equation*}
+w_i^T h = f_i + \sum_{j \ne i} f_j (w_i^T w_j)
+\end{equation*}
+Networks can tolerate this noise if features are **sparse** (i.e., only a few features are active at the same time, meaning $f_j = 0$ for most $j$). Under sparsity, the sum of interference terms remains small, allowing the network to decode $f_i$ using a non-linear activation (like ReLU) to suppress small noise.
+
+\textbf{Sparse Autoencoders (SAEs):}
+Because features are stored in superposition, the hidden activations $h$ are dense and uninterpretable. An SAE is a tool used to disentangle these features. It projects $h$ into a much larger, sparse latent space $z \in \mathbb{R}^k$ (where $k \gg d$):
+\begin{align*}
+z &= \text{ReLU}(W_E h + b_E) \\
+\hat{h} &= W_D z + b_D
+\end{align*}
+To ensure the latent variables $z$ represent the underlying sparse features, we train the autoencoder using a reconstruction loss combined with an L1 regularization penalty to enforce sparsity:
+\begin{equation*}
+L_{\text{SAE}} = \frac{1}{2} \|h - \hat{h}\|_2^2 + \lambda \sum_{i=1}^k |z_i|
+\end{equation*}
+The L1 penalty forces most components of $z$ to be exactly zero. The active components of $z$ then correspond directly to the clean, interpretable features that were packed in superposition within $h$.
+
+\subsection{Category 7: Vector search \& RAG}
+
+\subsubsection*{Question 9: Compare Cosine Similarity and Dot Product similarity metrics.}
+\textbf{The Question:} In vector databases, when are Cosine Similarity and Dot Product mathematically identical? Show the proof. \\
+\textbf{Proof:}
+Given two vectors $A, B \in \mathbb{R}^d$:
+\begin{enumerate}
+    \item \textbf{Dot Product:}
+    \begin{equation*}
+    \text{Dot}(A, B) = A \cdot B = \sum_{i=1}^d A_i B_i
+    \end{equation*}
+    \item \textbf{Cosine Similarity:}
+    \begin{equation*}
+    \text{Cosine}(A, B) = \frac{A \cdot B}{\|A\| \|B\|} = \frac{\sum_{i=1}^d A_i B_i}{\sqrt{\sum_{i=1}^d A_i^2} \sqrt{\sum_{i=1}^d B_i^2}}
+    \end{equation*}
+\end{enumerate}
+If both vectors $A$ and $B$ are L2-normalized (i.e., their Euclidean length is exactly 1):
+\begin{equation*}
+\|A\| = \sqrt{\sum_{i=1}^d A_i^2} = 1.0, \quad \|B\| = \sqrt{\sum_{i=1}^d B_i^2} = 1.0
+\end{equation*}
+Substituting these norm values into the Cosine Similarity formula gives:
+\begin{equation*}
+\text{Cosine}(A, B) = \frac{A \cdot B}{(1)(1)} = A \cdot B = \text{Dot}(A, B)
+\end{equation*}
+Thus, for L2-normalized embedding vectors, Cosine Similarity and Dot Product are mathematically identical. In practice, normalizing embedding vectors before inserting them into a vector database allows us to use simple Dot Product hardware operations (which are much faster on GPUs) to perform cosine similarity searches.
+
+\subsubsection*{Question 10: Explain RAG chunking trade-offs and semantic chunking.}
+\textbf{The Question:} What are the structural differences between character-based, recursive, and semantic chunking methods in a RAG pipeline? \\
+\textbf{Whiteboard Comparison:}
+\begin{itemize}
+    \item \textbf{Fixed-Size Character Chunking:} Splits document by a fixed number of characters (e.g., 500 characters) with a fixed overlap. 
+    *   *Pro:* Simple and fast.
+    *   *Con:* Often cuts sentences in half, breaking semantic context.
+    \item \textbf{Recursive Character Chunking:} Uses a list of separators (e.g., \texttt{["\textbackslash n\textbackslash n", "\textbackslash n", " ", ""]}) to split the document hierarchically, keeping paragraphs and sentences together.
+    *   *Pro:* Maintains sentence boundaries.
+    *   *Con:* Still relies on static length parameters rather than semantic meaning.
+    \item \textbf{Semantic Chunking:} Computes embedding vectors for every sentence in a document. It then calculates the cosine distance between consecutive sentences:
+    \begin{equation*}
+    D_i = 1 - \text{Cosine}(S_i, S_{i+1})
+    \end{equation*}
+    The algorithm splits the document at points where $D_i$ exceeds a threshold (e.g., the 95th percentile of distances in the document), indicating a shift in topic.
+    *   *Pro:* Assures each chunk contains a single coherent topic.
+    *   *Con:* Requires running embedding models on every sentence, adding computational cost.
+\end{itemize}
+
+\subsection{Category 8: Agentic Workflows \& MCP}
+
+\subsubsection*{Question 11: Explain Agentic context accumulation, quadratic token scaling, and tool confidence thresholds.}
+\textbf{The Question:} Explain how token context scales in multi-turn agent loops and describe how confidence thresholds govern tool execution routing. \\
+\textbf{Whiteboard Explanation:}
+
+\textbf{1. Context Token Accumulation (Quadratic Scaling):}
+\begin{itemize}
+    \item LLM agents operate by repeatedly calling the model in a loop. In each turn, the entire conversation history (including past system prompts, user inputs, model calls, and tool outputs) is accumulated and re-sent to the LLM.
+    \item Let $P$ be the size of the initial system prompt in tokens. In each turn $t \in \{1, \dots, K\}$, the user adds $U$ tokens, the model generates a tool call of $C$ tokens, and the tool returns $O$ tokens.
+    \item The total input tokens processed across a $K$-turn execution is the sum of inputs:
+    \begin{equation*}
+    T_{\text{input}} = \sum_{t=1}^K [P + (t-1)(U + C + O) + U] = K(P + U) + \frac{K(K-1)}{2}(U + C + O)
+    \end{equation*}
+    \item This arithmetic progression shows that input token requirements scale as $O(K^2)$ with the number of turns $K$. Since API billing is linear in processed tokens, multi-turn agent loops exhibit quadratic cost scaling, which requires message pruning or summarization when $K$ grows.
+\end{itemize}
+
+\textbf{2. Tool Routing Confidence Thresholds:}
+\begin{itemize}
+    \item To prevent agents from executing incorrect or arbitrary tools, raw match logits $z = [z_1, \dots, z_N]$ are converted to tool selection probabilities using Softmax:
+    \begin{equation*}
+    P(\text{Tool } i) = \frac{e^{z_i}}{\sum_{j=1}^N e^{z_j}}
+    \end{equation*}
+    \item The client only executes the top-predicted tool $i^*$ if its probability exceeds a confidence threshold:
+    \begin{equation*}
+    P(\text{Tool } i^*) \ge \tau
+    \end{equation*}
+    \item If the probability is below $\tau$, the agent defaults to general LLM reasoning. High temperatures $T$ compress logits and flatten probabilities, making tool routing less likely to trigger.
+\end{itemize}
+
+\subsection{Category 9: Decoding \& Token Sampling}
+
+\subsubsection*{Question 12: Explain Temperature scaling and Nucleus (Top-p) sampling.}
+\textbf{The Question:} Write the mathematical equations for Temperature scaling on logits and explain how Top-k and Top-p sampling limit token choices. \\
+\textbf{Whiteboard Explanation:}
+Let $z \in \mathbb{R}^V$ be the vector of raw output logits from the model's vocabulary projection layer, where $V$ is the vocabulary size.
+
+\textbf{1. Temperature Scaling:}
+Temperature $T > 0$ scales the logits before the Softmax step:
+\begin{equation*}
+P(x_i) = \frac{e^{z_i / T}}{\sum_{j=1}^V e^{z_j / T}}
+\end{equation*}
+*   \textbf{High Temperature ($T > 1.0$):} Scales logits closer to zero, smoothing the probability distribution (increasing entropy). This makes outputs more creative and random.
+*   \textbf{Low Temperature ($T \to 0$):} Amplifies differences between logits. The largest logit dominates the distribution, making the output highly deterministic. In the limit $T \to 0$, temperature sampling becomes greedy decoding.
+
+\textbf{2. Top-k Sampling:}
+Top-k sampling limits the token choices to the $k$ tokens with the highest probabilities. We sort the probability distribution in descending order:
+\begin{equation*}
+P(x_{(1)}) \ge P(x_{(2)}) \ge \dots \ge P(x_{(V)})
+\end{equation*}
+We discard all tokens index $i > k$ and renormalize the remaining probabilities:
+\begin{equation*}
+P'(x_{(i)}) = \frac{P(x_{(i)})}{\sum_{j=1}^k P(x_{(j)})} \quad \text{for } i \le k
+\end{equation*}
+
+\textbf{3. Top-p (Nucleus) Sampling:}
+Rather than picking a static number of tokens $k$, Top-p sampling dynamically adjusts the selection pool based on the cumulative probability threshold $p \in [0, 1]$. We sort the tokens in descending order and find the index $m$ such that:
+\begin{equation*}
+\sum_{j=1}^{m-1} P(x_{(j)}) < p \quad \text{and} \quad \sum_{j=1}^m P(x_{(j)}) \ge p
+\end{equation*}
+We discard all tokens index $i > m$ and renormalize the remaining probabilities. This means that if the model is highly confident, the selection pool is very small (often just 1 or 2 tokens). If the model is uncertain, the pool expands dynamically to include many tokens.
+
+\subsection{Category 10: State Space Models (SSMs)}
+
+\subsubsection*{Question 13: Compare the recurrent vs. parallel representation of Mamba/SSMs.}
+\textbf{The Question:} Explain the mathematical formulation of State Space Models (SSMs) like Mamba. How do they achieve linear time complexity $O(T)$ while allowing parallel training? \\
+\textbf{Whiteboard Explanation:}
+State Space Models model a continuous system that maps a 1D input signal $x(t)$ to an output $y(t)$ through a hidden state $h(t)$:
+\begin{align*}
+h'(t) &= A h(t) + B x(t) \\
+y(t) &= C h(t) + D x(t)
+\end{align*}
+To process discrete tokens $x_0, x_1, \dots, x_T$, we discretize the parameters using a step size $\Delta$:
+\begin{align*}
+\bar{A} &= \exp(\Delta A) \\
+\bar{B} &= (\Delta A)^{-1}(\exp(\Delta A) - I) \cdot B
+\end{align*}
+This yields the discrete recurrent representation:
+\begin{align*}
+h_k &= \bar{A} h_{k-1} + \bar{B} x_k \\
+y_k &= C h_k
+\end{align*}
+*   \textbf{Recurrent Mode (Inference):} We compute token $k$ using only the hidden state $h_{k-1}$ and input $x_k$. This requires only $O(1)$ compute per step and maintains a constant memory footprint, making inference extremely fast.
+*   \textbf{Convolutional Mode (Training):} If the parameters $\bar{A}, \bar{B}, C$ are static (independent of the input $x$), we can expand the recurrence:
+    \begin{align*}
+    h_1 &= \bar{A} h_0 + \bar{B} x_1 \\
+    h_2 &= \bar{A}^2 h_0 + \bar{A} \bar{B} x_1 + \bar{B} x_2 \\
+    y_k &= C \bar{A}^{k-1} \bar{B} x_1 + C \bar{A}^{k-2} \bar{B} x_2 + \dots + C \bar{B} x_k
+    \end{align*}
+    This is a discrete convolution:
+    \begin{equation*}
+    y = x * K \quad \text{where } K = (C\bar{B}, C\bar{A}\bar{B}, \dots, C\bar{A}^{T-1}\bar{B})
+    \end{equation*}
+    Using Fast Fourier Transforms (FFT), we can compute this convolution in parallel across the entire sequence of length $T$ during training in $O(T \log T)$ time, bypassing the sequential training bottleneck of standard RNNs.
+
+*   \textbf{Selective SSMs (Mamba):} Mamba makes the parameters $\Delta, B, C$ functions of the input $x_k$ (selective scan). This breaks the convolutional representation (since the kernel $K$ now changes at every token step), but Mamba implements a highly optimized GPU hardware kernel that computes the selective scan in parallel using prefix-sum scans on SRAM, maintaining fast parallel training and linear time inference.
+
+\subsection{Category 11: Tokenization Mechanics}
+
+\subsubsection*{Question 14: How does Byte-Pair Encoding (BPE) tokenize text?}
+\textbf{The Question:} Walk through the algorithmic steps of BPE vocabulary construction and text tokenization. Why is it used in GPT models? \\
+\textbf{Whiteboard Explanation:}
+Byte-Pair Encoding (BPE) is a subword tokenization algorithm that addresses the trade-off between character-level tokenization (which produces long sequences that exhaust context windows) and word-level tokenization (which leads to massive vocabulary sizes and out-of-vocabulary errors).
+
+\textbf{1. Vocabulary Construction Algorithm:}
+\begin{enumerate}
+    \item \textbf{Initialization:} Read the training corpus. Split every word into individual characters and append a special end-of-word symbol (e.g., \texttt{'</w>'}). Initialize the vocabulary $V$ with all unique characters.
+    \item \textbf{Pair Counting:} Count the frequencies of all adjacent pairs of symbols in the corpus.
+    \item \textbf{Merge Step:} Find the most frequent pair of symbols (e.g., \texttt{('t', 'h')}). Merge them to create a new symbol \texttt{'th'}. Add this symbol to the vocabulary $V$.
+    \item \textbf{Iteration:} Repeat steps 2 and 3 until the vocabulary reaches the target size (e.g., 50,257 tokens in GPT-2) or the most frequent pair count drops below a threshold.
+\end{enumerate}
+
+\textbf{2. Text Tokenization:}
+Given a new string, the tokenizer splits it into characters. It then scans the vocabulary's merge rules in the exact order they were learned, applying the merges to the character sequence until no more merges are possible.
+
+\textbf{3. Byte-Level BPE (BBPE):}
+Standard BPE can still encounter out-of-vocabulary characters if a new character (e.g., an emoji or foreign symbol) appears in the test set. GPT-2 and later models use Byte-Level BPE, which initializes the vocabulary with the 256 unique byte values rather than unicode characters. This guarantees that *any* text string can be tokenized into bytes and matched to the vocabulary without ever producing an unknown token error.
+
+\subsection{Category 12: Rotary Positional Embeddings (RoPE)}
+
+\subsubsection*{Question 15: Derive RoPE and prove its relative position property.}
+\textbf{The Question:} What is the mathematical formulation of RoPE? Prove how it implements relative positional information using a rotation matrix. \\
+\textbf{Whiteboard Derivation:}
+Given a Query vector $q \in \mathbb{R}^d$ at sequence index $m$, and a Key vector $k \in \mathbb{R}^d$ at sequence index $n$, we want to apply positional information such that their dot product depends only on the relative distance $m - n$:
+\begin{equation*}
+\langle f(q, m), f(k, n) \rangle = g(q, k, m - n)
+\end{equation*}
+RoPE solves this by treating the $d$-dimensional space as a set of $d/2$ independent 2D planes. For each 2D slice $x = [x_1, x_2]^T$, RoPE rotates the vector by an angle proportional to the position index $m$:
+\begin{equation*}
+R_{\Theta, m}^2 = \begin{bmatrix} \cos(m\theta) & -\sin(m\theta) \\ \sin(m\theta) & \cos(m\theta) \end{bmatrix}
+\end{equation*}
+The positional function is:
+\begin{equation*}
+f(q, m) = R_{\Theta, m} q
+\end{equation*}
+where $R_{\Theta, m}$ is a block-diagonal rotation matrix.
+
+Now, we prove the relative dot product property. Since rotation matrices are orthogonal ($R^T = R^{-1}$):
+\begin{equation*}
+R_{\Theta, m}^T = R_{\Theta, -m}
+\end{equation*}
+The dot product of the position-encoded Query and Key is:
+\begin{align*}
+\langle f(q, m), f(k, n) \rangle &= (R_{\Theta, m} q)^T (R_{\Theta, n} k) \\
+&= q^T R_{\Theta, m}^T R_{\Theta, n} k \\
+&= q^T R_{\Theta, -m} R_{\Theta, n} k \\
+&= q^T R_{\Theta, n - m} k
+\end{align*}
+The resulting matrix $R_{\Theta, n-m}$ represents a rotation by the relative position angle $(n - m)\theta$. Thus, the dot product depends only on the relative distance between the tokens, allowing the attention mechanism to naturally decay similarity as distance increases.
+
+\subsection{Category 13: Mixture of Experts (MoE)}
+
+\subsubsection*{Question 16: Explain routing mechanisms and load balancing in MoE.}
+\textbf{The Question:} How does Top-k routing work in Mixture of Experts? How do you calculate parameter count and active parameter count? What is the role of the auxiliary loss? \\
+\textbf{Whiteboard Explanation:}
+In a Mixture of Experts (MoE) model, the standard dense Feed-Forward Network (MLP) layer is replaced by a set of $N$ independent "expert" networks $\{E_1, \dots, E_N\}$. A routing network $G(x)$ decides which expert(s) should process each token.
+
+\textbf{1. Top-k Gating:}
+Given token representation $x \in \mathbb{R}^d$, the router computes logits using a weight matrix $W_g \in \mathbb{R}^{d \times N}$:
+\begin{equation*}
+H(x) = x W_g
+\end{equation*}
+To introduce sparsity, we only keep the top $k$ values of $H(x)$, setting the rest to $-\infty$ before applying Softmax:
+\begin{equation*}
+G(x) = \text{Softmax}(\text{KeepTopK}(H(x), k))
+\end{equation*}
+The output of the MoE layer is the weighted sum of the selected experts' outputs:
+\begin{equation*}
+y = \sum_{i \in \text{TopK}} G(x)_i E_i(x)
+\end{equation*}
+
+\textbf{2. Parameter Count vs. Active Parameter Count:}
+*   \textbf{Total Parameter Count:} Includes all expert weights:
+    \begin{equation*}
+    P_{\text{total}} = P_{\text{router}} + N \times P_{\text{expert}}
+    \end{equation*}
+*   \textbf{Active Parameter Count:} The number of parameters executed per token:
+    \begin{equation*}
+    P_{\text{active}} = P_{\text{router}} + k \times P_{\text{expert}}
+    \end{equation*}
+For example, Mixtral 8x7B has 8 experts, but uses Top-2 routing ($k=2$). While the model contains around 47 billion total parameters, each token only executes around 13 billion parameters, maintaining the latency profile of a smaller model.
+
+\textbf{3. The Auxiliary Load-Balancing Loss:}
+Left unconstrained, the routing network tends to converge to a state where it routes all tokens to a single expert (the "rich-get-richer" problem). This leaves other experts untrained and causes hardware bottlenecking (since one GPU is overloaded while others sit idle).
+
+To prevent this, we add an auxiliary loss during training:
+\begin{equation*}
+L_{\text{aux}} = N \sum_{i=1}^N f_i \cdot P_i
+\end{equation*}
+where $f_i$ is the fraction of tokens routed to expert $i$ in a batch, and $P_i$ is the average routing probability assigned to expert $i$. This loss is minimized when tokens are distributed evenly across all experts ($f_i = 1/N$ and $P_i = 1/N$).
+
+\subsection{Category 14: Vision Transformers (ViT) \& Sora Patches}
+
+\subsubsection*{Question 17: How are images and videos flattened into spacetime patches?}
+\textbf{The Question:} Explain how a Vision Transformer (ViT) processes 2D images. How does Sora extend this to 3D video datasets? \\
+\textbf{Whiteboard Explanation:}
+Standard Transformers are designed to process 1D sequences of text tokens. To process images or videos, we must flatten them into sequences of patches.
+
+\textbf{1. 2D Image Patching (ViT):}
+Given an image $I \in \mathbb{R}^{H \times W \times C}$ (where $H, W$ are height and width, and $C$ is color channels):
+1.  We divide the image into non-overlapping spatial patches of size $P \times P$ (e.g., $16 \times 16$).
+2.  The number of patches is:
+    \begin{equation*}
+    N = \frac{H}{P} \times \frac{W}{P}
+    \end{equation*}
+3.  Each patch is flattened into a vector of size $D_{\text{patch}} = P^2 \cdot C$.
+4.  We project this vector to the hidden dimension $d$ using a learnable projection matrix $W_E \in \mathbb{R}^{D_{\text{patch}} \times d}$:
+    \begin{equation*}
+    x_i = I_{\text{patch\_i}} W_E \quad \implies \text{resulting shape: } \texttt{(N, d)}
+    \end{equation*}
+
+\textbf{2. 3D Spacetime Patching (Sora):}
+A video has an additional temporal dimension: $V \in \mathbb{R}^{T \times H \times W \times C}$, where $T$ is the number of frames.
+1.  We extract 3D spacetime patches of size $P_T \times P_H \times P_W$ (where $P_T$ is temporal frames per patch, and $P_H, P_W$ are spatial dimensions).
+2.  The number of spacetime patches is:
+    \begin{equation*}
+    N_{\text{spacetime}} = \frac{T}{P_T} \times \frac{H}{P_H} \times \frac{W}{P_W}
+    \end{equation*}
+3.  Each patch is flattened to a vector of size $D_{\text{spacetime}} = P_T \cdot P_H \cdot P_W \cdot C$.
+4.  We project these vectors to the model's hidden dimension $d$. 
+
+By representing videos as a flat sequence of spacetime patches, we can feed videos of arbitrary lengths, resolutions, and aspect ratios directly into standard Transformer architectures.
+
+\subsection{Category 15: Evaluation \& Hallucinations}
+
+\subsubsection*{Question 18: Explain the Perplexity (PPL) metric and its relation to Cross-Entropy.}
+\textbf{The Question:} What is Perplexity? Derive its relationship to Cross-Entropy loss. Why is it used to evaluate language models? \\
+\textbf{Whiteboard Derivation:}
+Perplexity (PPL) is a measurement of how well a probability model predicts a sample. Intuitively, it represents the "effective branching factor": a perplexity of $K$ means that at each token, the model is as confused as if it had to choose uniformly at random among $K$ options.
+
+Given a sequence of tokens $W = (w_1, w_2, \dots, w_N)$, the perplexity of the sequence is defined as the inverse probability of the sequence, normalized by the sequence length $N$:
+\begin{equation*}
+\text{PPL}(W) = P(w_1, w_2, \dots, w_N)^{-\frac{1}{N}}
+\end{equation*}
+Using the chain rule of probability, we expand this joint probability:
+\begin{equation*}
+\text{PPL}(W) = \left( \prod_{i=1}^N P(w_i | w_{1}, \dots, w_{i-1}) \right)^{-\frac{1}{N}}
+\end{equation*}
+Now, we take the natural logarithm of both sides:
+\begin{align*}
+\ln(\text{PPL}(W)) &= \ln \left[ \left( \prod_{i=1}^N P(w_i | w_{1}, \dots, w_{i-1}) \right)^{-\frac{1}{N}} \right] \\
+&= -\frac{1}{N} \sum_{i=1}^N \ln P(w_i | w_{1}, \dots, w_{i-1})
+\end{align*}
+We recognize the sum on the right as the standard average Cross-Entropy loss $L$ computed during language model training:
+\begin{equation*}
+L = -\frac{1}{N} \sum_{i=1}^N \ln P(w_i | w_{1}, \dots, w_{i-1})
+\end{equation*}
+Therefore:
+\begin{align*}
+\ln(\text{PPL}(W)) &= L \\
+\implies \text{PPL}(W) &= e^L
+\end{align*}
+Perplexity is simply the exponential of the cross-entropy loss. If a model has a cross-entropy loss of $L = 3.0$, its perplexity is $e^{3.0} \approx 20.1$, meaning it is as confused as choosing among 20 tokens at each step. If loss decreases to $L = 2.0$, perplexity drops to $e^{2.0} \approx 7.4$, showing a significant improvement in prediction confidence.
+
+\section*{Asymptotic Complexity of Core Operations}
+During whiteboard coding and system design interviews, you are frequently asked to compare the computational and memory costs of different neural architectures. Table 30.2 summarizes the asymptotic time (FLOPs) and space (activation/cache memory) complexities of the primary building blocks of modern Large Language Models during training and inference.
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{p{3.5cm}p{4.5cm}p{4.5cm}}
+\toprule
+\textbf{Operation / Layer} & \textbf{Time Complexity (FLOPs)} & \textbf{Space Complexity (Memory)} \\ \midrule
+Linear Layer ($T \times d$) & $O(T \cdot d^2)$ & $O(d^2)$ (weights) \\ \hline
+Standard Self-Attention (Training, length $T$) & $O(T^2 \cdot d + T \cdot d^2)$ & $O(T^2 + T \cdot d)$ (activation memory) \\ \hline
+Self-Attention (Inference, Step $t$, no KV Cache) & $O(t^2 \cdot d + t \cdot d^2)$ per step & $O(d^2)$ (no cache stored, but recomputed) \\ \hline
+KV-Cache Self-Attention (Inference, Step $t$) & $O(t \cdot d + d^2)$ per step & $O(B \cdot L \cdot t \cdot d)$ (KV Cache footprint) \\ \hline
+Sliding Window Attention (Inference, Window $W$) & $O(W \cdot d + d^2)$ per step & $O(B \cdot L \cdot W \cdot d)$ (bounded cache size) \\ \hline
+Mamba Selective Scan SSM (Sequence length $T$) & $O(T \cdot d \cdot N)$ (linear scan) & $O(d \cdot N)$ (flat hidden state, no KV Cache) \\ \hline
+Mixture of Experts (MoE, $E$ experts, $K$ active) & $O(T \cdot K \cdot d^2)$ active computation & $O(E \cdot d^2)$ (weights stored in VRAM) \\
+\bottomrule
+\end{tabular}
+\caption{Asymptotic time and space complexity of core operations. Here, $B$ is batch size, $L$ is number of layers, $T$ is total sequence length, $d$ is embedding dimension, $W$ is sliding window size, $N$ is Mamba state dimension, and $E$ is total experts.}
+\label{tab:complexity}
+\end{table}
+
+
+
+\newpage
+
+\section{Exercise 113: Complexity Analysis for Whiteboard Interviews}
+
+\subsection*{Concept}
+During systems design and architecture interviews, computational complexity is analyzed using Big-O notation. Self-attention requires $O(T^2 \cdot d + T \cdot d^2)$ operations during training for sequence length $T$ and hidden size $d$, representing a quadratic complexity step. Mamba Selective Scan SSM, on the other hand, operates in linear time $O(T \cdot d \cdot N)$ where $N$ is the state dimension.
+
+\subsection*{Why It Matters}
+Understanding complexity bounds is critical to compare architectures on paper before implementing them in production hardware. Systems engineers must know how scaling inputs affects compute limits.
+
+\subsection*{Solved Step-by-Step Example}
+Let a sequence length be $T=1000$ and embedding size be $d=2048$. We compare standard self-attention (quadratic step $T^2 \cdot d$) to Mamba selective scan (linear step $T \cdot d \cdot N$ with state size $N=16$).
+\begin{enumerate}
+    \item \textbf{Attention FLOPs (Quadratic factor)}: $T^2 \cdot d = 1000^2 \cdot 2048 = 1,000,000 \cdot 2048 = 2.048 \times 10^9$ operations.
+    \item \textbf{Mamba FLOPs (Linear factor)}: $T \cdot d \cdot N = 1000 \cdot 2048 \cdot 16 = 3.2768 \times 10^7$ operations.
+    \item \textbf{Ratio}: The attention quadratic calculation requires $\frac{2.048 \times 10^9}{3.2768 \times 10^7} \approx 62.5$ times more compute operations.
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate the computational complexity ratio of Standard Attention vs. Mamba SSM for a long-context input of sequence length $T=8000$, $d=2048$, and $N=16$.
+    \item An engineer serving an LLM notices that the VRAM footprint grows linearly with sequence length during generation. Explain what optimization is active and which matrix causes this footprint.
+\end{enumerate}

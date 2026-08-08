@@ -1,0 +1,914 @@
+\chapter{Worksheet Solutions}
+
+Below are step-by-step solutions for selected complex exercises to help you verify your calculations.
+
+\section*{Chapter 1: Introduction to Generative AI \& the Role of Mathematics}
+\textbf{Exercise 1A: Parameter Counting in Linear Layers}
+\begin{enumerate}
+    \item Given $d_{\text{in}} = 2048$, $d_{\text{out}} = 8192$, and bias disabled:
+    \begin{equation*}
+    N_{\text{params}} = d_{\text{in}} \cdot d_{\text{out}} = 2048 \cdot 8192 = 16,777,216 \text{ parameters } (\approx 16.78 \text{M})
+    \end{equation*}
+    \item For 3 projection layers mapping $4096 \to 4096$ with bias enabled:
+    \begin{itemize}
+        \item Parameters per layer: $(4096 \cdot 4096) + 4096 = 16,777,216 + 4096 = 16,781,312$.
+        \item Combined parameters for 3 layers: $3 \times 16,781,312 = 50,343,936 \text{ parameters } (\approx 50.34 \text{M})$.
+    \end{itemize}
+\end{enumerate}
+
+\section*{Chapter 2: Fundamental Matrix Algebra}
+\textbf{Exercise 1: Matrix Transpose}
+\begin{enumerate}
+    \item $B^T = \begin{bmatrix} -1 & 2 & -3 \\ 0 & 8 & 5 \end{bmatrix}$ (dimensions: $2 \times 3$).
+    \item $C^T = \begin{bmatrix} 5 & 1 \\ 1 & 9 \end{bmatrix} = C$.
+\end{enumerate}
+
+\textbf{Exercise 3A: Matrix Rank and Low-Rank Products}
+\begin{enumerate}
+    \item Outer product $\Delta W = B \times A$:
+    \begin{equation*}
+    \Delta W = \begin{bmatrix} 1 \\ 2 \end{bmatrix} \begin{bmatrix} 3 & 4 \end{bmatrix} = \begin{bmatrix} 1 \cdot 3 & 1 \cdot 4 \\ 2 \cdot 3 & 2 \cdot 4 \end{bmatrix} = \begin{bmatrix} 3 & 4 \\ 6 & 8 \end{bmatrix}
+    \end{equation*}
+    Row 2 ($R_2 = [6, 8]$) is a scalar multiple of Row 1 ($R_1 = [3, 4]$): $R_2 = 2 \times R_1$. Therefore, the rows are linearly dependent, and the rank of the matrix is exactly 1.
+    \item For $W_{\text{full}} = \begin{bmatrix} 1 & 3 \\ 2 & 5 \end{bmatrix}$:
+    The rows are linearly independent because there is no scalar $c$ such that $[2, 5] = c \times [1, 3]$ (since $c$ would have to be $2.0$ for the first element, but $2 \times 3 = 6 \ne 5$). The rank of $W_{\text{full}}$ is 2 (full rank), so it is not rank-deficient. It cannot be factored into the product of $2 \times 1$ and $1 \times 2$ matrices because any such product has a maximum rank of 1.
+\end{enumerate}
+
+\section*{Chapter 3: Probability Foundations for Generative AI}
+
+\textbf{Exercise 79: Categorical Next-Token Sampling}
+\begin{enumerate}
+    \item Given logits $z = [0.0, 1.0, 2.0]$:
+    \begin{itemize}
+        \item Exponents: $e^0 = 1.0$, $e^1 \approx 2.718$, $e^2 \approx 7.389$.
+        \item Sum: $1.0 + 2.718 + 7.389 = 11.107$.
+        \item Probabilities:
+        \begin{itemize}
+            \item $P(X=0) = 1.0 / 11.107 \approx 0.090$ (9.0\%)
+            \item $P(X=1) = 2.718 / 11.107 \approx 0.245$ (24.5\%)
+            \item $P(X=2) = 7.389 / 11.107 \approx 0.665$ (66.5\%)
+        \end{itemize}
+    \end{itemize}
+    \item Greedy sampling selects the token ID with the highest probability, which is index 2 (probability 66.5\%).
+\end{enumerate}
+
+\textbf{Exercise 80: Gaussian Expectations}
+\begin{enumerate}
+    \item Given $X \sim \mathcal{N}(5, 4)$ where mean $\mu = \mathbb{E}[X] = 5$:
+    \begin{equation*}
+    \mathbb{E}[2X - 3] = 2\mathbb{E}[X] - 3 = 2(5) - 3 = 10 - 3 = 7
+    \end{equation*}
+    \item The expectation of $X^2$ is defined by the continuous integral:
+    \begin{equation*}
+    \mathbb{E}[X^2] = \int_{-\infty}^{\infty} x^2 f(x) \, dx
+    \end{equation*}
+\end{enumerate}
+
+\section*{Chapter 4: Text Representations \& Token Math}
+\textbf{Exercise 4: BPE Merge Step}
+\begin{enumerate}
+    \item The counts of character pairs in the second step (with \texttt{'ug'} merged) are: \texttt{'h' + 'ug'} ($4 \times$ in hug $+ 1\times$ in hugs $= 5$), \texttt{'ug' + 's'} ($1\times$). The pair \texttt{h + ug} is merged next.
+    \item Vocabulary: $V_2 = \{\texttt{'b', 'g', 'h', 'p', 's', 'u', 'ug', 'hug'}\}$.
+\end{enumerate}
+
+\section*{Chapter 5: Likelihood, Cross-Entropy, and Language Modeling}
+
+\textbf{Exercise 81: Autoregressive Probability Factorization}
+\begin{enumerate}
+    \item Given step-by-step probabilities $P(x_1) = 0.5$, $P(x_2 \mid x_1) = 0.6$, and $P(x_3 \mid x_1, x_2) = 0.2$:
+    \begin{itemize}
+        \item Joint probability: $P(x_1, x_2, x_3) = 0.5 \times 0.6 \times 0.2 = 0.06$ (6\%).
+        \item Log-likelihood: $\ln(0.06) \approx -2.8134$.
+    \end{itemize}
+    \item A lower joint probability means the sequence is less likely under the model. Since probabilities are in $[0, 1]$, as the probability value approaches zero, its natural logarithm becomes increasingly negative (tending toward $-\infty$).
+\end{enumerate}
+
+\textbf{Exercise 82: Cross-Entropy and Perplexity from Logits}
+\begin{enumerate}
+    \item Given correct target at index 1 and logits $z = [0.0, 2.0]$:
+    \begin{itemize}
+        \item Softmax: $e^0 = 1.0$, $e^2 \approx 7.389$. Sum $= 8.389$.
+        \item Target probability: $P(X=1) = 7.389 / 8.389 \approx 0.881$.
+        \item Cross-Entropy Loss: $\mathcal{L} = -\ln(0.881) \approx 0.127$ nats.
+        \item Perplexity: $\text{PPL} = e^{0.127} \approx 1.135$.
+    \end{itemize}
+    \item If the model predicts the target token with absolute certainty ($P(X=k)=1.0$), its cross-entropy loss is $\mathcal{L} = -\ln(1.0) = 0.0$, and its perplexity is $\text{PPL} = e^0 = 1.0$.
+\end{enumerate}
+
+\textbf{Exercise 82A: Numerical Underflow vs. Log-Probability Summation}
+\begin{enumerate}
+    \item Given $P = [10^{-25}, 10^{-10}, 10^{-15}]$:
+    \begin{itemize}
+        \item Compute log values:
+        \begin{itemize}
+            \item $\ln(10^{-25}) \approx -25 \times 2.3026 = -57.565$
+            \item $\ln(10^{-10}) \approx -10 \times 2.3026 = -23.026$
+            \item $\ln(10^{-15}) \approx -15 \times 2.3026 = -34.539$
+        \end{itemize}
+        \item Sum log values: $\ln P(W) \approx -57.565 - 23.026 - 34.539 = -115.130$.
+    \end{itemize}
+    \item If $\ln P(W) = -23.026$, then $P(W) = e^{-23.026} = (e^{-2.3026})^{10} \approx (0.1)^{10} = 10^{-10}$.
+\end{enumerate}
+
+\section*{Chapter 6: Attention Mechanisms Deep Dive}
+\textbf{Exercise 10: Scaled Dot-Product Attention}
+\begin{enumerate}
+    \item $Q K^T = \begin{bmatrix} 2 & 2 \\ 2 & 2 \end{bmatrix}$. Scaled by $1/\sqrt{4} = 0.5 \implies S_{\text{scaled}} = \begin{bmatrix} 1 & 1 \\ 1 & 1 \end{bmatrix}$. Row Softmax yields $A = \begin{bmatrix} 0.5 & 0.5 \\ 0.5 & 0.5 \end{bmatrix}$.
+\end{enumerate}
+
+\textbf{Exercise 10A: Online/Incremental Softmax (The Math of FlashAttention)}
+\begin{enumerate}
+    \item Given $X^{(1)} = [3.0, 1.0]$ and $X^{(2)} = [2.0, 0.0]$:
+    \begin{itemize}
+        \item Block 1 calculations:
+        \begin{itemize}
+            \item $m^{(1)} = 3.0$
+            \item $d^{(1)} = e^{3-3} + e^{1-3} = 1.0 + e^{-2} \approx 1.0 + 0.1353 = 1.1353$
+        \end{itemize}
+        \item Block 2 calculations:
+        \begin{itemize}
+            \item $m^{(2)} = 2.0$
+            \item $d^{(2)} = e^{2-2} + e^{0-2} = 1.0 + e^{-2} \approx 1.0 + 0.1353 = 1.1353$
+        \end{itemize}
+        \item Merge calculations:
+        \begin{itemize}
+            \item $m^{\text{new}} = \max(3.0, 2.0) = 3.0$.
+            \item $d^{\text{new}} = 1.1353 \cdot e^{3.0 - 3.0} + 1.1353 \cdot e^{2.0 - 3.0} = 1.1353 \cdot 1.0 + 1.1353 \cdot e^{-1} \approx 1.1353 + 1.1353(0.3679) = 1.1353 + 0.4177 = 1.5530$.
+        \end{itemize}
+    \end{itemize}
+    \item Normalizing the element $X_0 = 3.0$:
+    \begin{equation*}
+    S_0 = \frac{e^{3.0 - m^{\text{new}}}}{d^{\text{new}}} = \frac{e^{3.0 - 3.0}}{1.5530} = \frac{e^0}{1.5530} = \frac{1.0}{1.5530} \approx 0.6439
+    \end{equation*}
+    This matches the standard Softmax:
+    \begin{itemize}
+        \item Standard exponentials ($e^{x_i - 3}$): $[e^0, e^{-2}, e^{-1}, e^{-3}] \approx [1.0000, 0.1353, 0.3679, 0.0498]$. Sum = $1.5530$.
+        \item Softmax for first element is $1.0/1.5530 \approx 0.6439$.
+    \end{itemize}
+\end{enumerate}
+
+\section*{Chapter 7: Positional, Normalization \& Regularization Layers}
+\textbf{Exercise 17A: RoPE Scaling and Context Extension}
+\begin{enumerate}
+    \item Given $d=4$, $\theta_0 = 100$, and $\alpha = 9.0$:
+    \begin{itemize}
+        \item $\theta' = \theta_0 \cdot \alpha^{d/(d-2)} = 100 \cdot 9^{4/2} = 100 \cdot 81 = 8100$.
+        \item $\theta'_1 = 8100^0 = 1.0$.
+        \item $\theta'_2 = 8100^{-0.5} = \frac{1}{\sqrt{8100}} = \frac{1}{90} \approx 0.01111$.
+    \end{itemize}
+    \item Comparing $\phi_2$ at $t=9$:
+    \begin{itemize}
+        \item Unscaled RoPE: $\phi_2 = t \theta_2 = 9 \cdot 100^{-0.5} = 9 \cdot 0.1 = 0.9$.
+        \item Position Interpolation (PI): $\phi^{\text{PI}}_2 = \frac{t}{\alpha} \theta_2 = \frac{9}{9.0} \cdot 0.1 = 1.0 \cdot 0.1 = 0.1$.
+        \item Dynamic NTK: $\phi^{\text{NTK}}_2 = t \theta'_2 = 9 \cdot \frac{1}{90} = 0.1$.
+        Note that for this coordinate component, PI and Dynamic NTK yield the exact same scaling ($0.1$) at the sequence boundary $t=9$.
+    \end{itemize}
+\end{enumerate}
+
+\section*{Chapter 8: Calculus Foundations: Derivatives, Gradients, and Backpropagation}
+
+\textbf{Exercise 83: Computational Graph Partial Derivatives}
+\begin{enumerate}
+    \item For an addition node $z = x + y$, the local derivatives are $\frac{\partial z}{\partial x} = 1$ and $\frac{\partial z}{\partial y} = 1$. Given upstream gradient $\frac{\partial \mathcal{L}}{\partial z} = 4$:
+    \begin{equation*}
+    \frac{\partial \mathcal{L}}{\partial x} = 4 \times 1 = 4, \quad \frac{\partial \mathcal{L}}{\partial y} = 4 \times 1 = 4
+    \end{equation*}
+    Addition simply routes the incoming gradient to both inputs unchanged.
+    \item For $y = x^2$, the local derivative is $\frac{\partial y}{\partial x} = 2x$. Given upstream gradient $\frac{\partial \mathcal{L}}{\partial y} = 3$ and $x=4$:
+    \begin{equation*}
+    \frac{\partial \mathcal{L}}{\partial x} = \frac{\partial \mathcal{L}}{\partial y} \cdot \frac{\partial y}{\partial x} = 3 \times (2 \times 4) = 3 \times 8 = 24
+    \end{equation*}
+\end{enumerate}
+
+\textbf{Exercise 83A: Reverse-Mode Automatic Differentiation and Wengert Lists}
+\begin{enumerate}
+    \item Forward Wengert list for $f(x, y) = \exp(x \cdot y) + y^2$ at $x = 1.0, y = 2.0$:
+    \begin{itemize}
+        \item $v_1 = x = 1.0$
+        \item $v_2 = y = 2.0$
+        \item $v_3 = v_1 \cdot v_2 = 2.0$
+        \item $v_4 = \exp(v_3) = \exp(2.0) \approx 7.389$
+        \item $v_5 = v_2^2 = 4.0$
+        \item $v_6 = v_4 + v_5 = 7.389 + 4.0 = 11.389$ (Output node $f$)
+    \end{itemize}
+    \item Backward pass tracing (initializing all $\bar{v}_i = 0$, $\bar{v}_6 = 1.0$):
+    \begin{itemize}
+        \item **For $v_6 = v_4 + v_5$:**
+        \begin{itemize}
+            \item $\bar{v}_4 \leftarrow 0 + 1.0 \times 1.0 = 1.0$
+            \item $\bar{v}_5 \leftarrow 0 + 1.0 \times 1.0 = 1.0$
+        \end{itemize}
+        \item **For $v_5 = v_2^2$:**
+        \begin{itemize}
+            \item $\bar{v}_2 \leftarrow 0 + \bar{v}_5 \times (2 v_2) = 1.0 \times 4.0 = 4.0$
+        \end{itemize}
+        \item **For $v_4 = \exp(v_3)$:**
+        \begin{itemize}
+            \item $\bar{v}_3 \leftarrow 0 + \bar{v}_4 \times \exp(v_3) = 1.0 \times 7.389 = 7.389$
+        \end{itemize}
+        \item **For $v_3 = v_1 \cdot v_2$:**
+        \begin{itemize}
+            \item $\bar{v}_1 \leftarrow 0 + \bar{v}_3 \times v_2 = 7.389 \times 2.0 = 14.778$
+            \item $\bar{v}_2 \leftarrow \bar{v}_2 + \bar{v}_3 \times v_1 = 4.0 + 7.389 \times 1.0 = 11.389$
+        \end{itemize}
+    \end{itemize}
+    The input gradients are $\frac{\partial f}{\partial x} = \bar{v}_1 = 14.778$ and $\frac{\partial f}{\partial y} = \bar{v}_2 = 11.389$.
+\end{enumerate}
+
+\textbf{Exercise 84: 1-Step MLP Gradient Descent Update}
+\begin{enumerate}
+    \item Given $w=1.2$, $x=2.0$, and $y_{\text{target}}=3.0$:
+    \begin{itemize}
+        \item Forward pass: $\hat{y} = x \cdot w = 2.0 \times 1.2 = 2.4$.
+        \item Loss: $\mathcal{L} = \frac{1}{2}(2.4 - 3.0)^2 = 0.18$ (decreased from $0.5$).
+        \item Upstream gradient: $\frac{\partial \mathcal{L}}{\partial \hat{y}} = 2.4 - 3.0 = -0.6$.
+        \item Parameter gradient: $\frac{\partial \mathcal{L}}{\partial w} = -0.6 \times 2.0 = -1.2$.
+        \item Update: $w \leftarrow 1.2 - (0.1 \times -1.2) = 1.2 + 0.12 = 1.32$.
+    \end{itemize}
+    \item If learning rate $\eta = 1.0$:
+    \begin{itemize}
+        \item Update step: $w \leftarrow 1.0 - (1.0 \times -2.0) = 1.0 + 2.0 = 3.0$.
+        \item Next forward output: $\hat{y} = 2.0 \times 3.0 = 6.0$.
+        \item Next loss upstream gradient: $\frac{\partial \mathcal{L}}{\partial \hat{y}} = 6.0 - 3.0 = 3.0$.
+        \item Next parameter gradient: $\frac{\partial \mathcal{L}}{\partial w} = 3.0 \times 2.0 = 6.0$.
+        \item Next update: $w \leftarrow 3.0 - (1.0 \times 6.0) = -3.0$.
+        The output is now $-6.0$, showing that the step size was too large, causing the parameters to oscillate and diverge.
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Exercise 84A: Gradient Clipping by Norm}
+\begin{enumerate}
+    \item Given $g = [-6.0, 8.0]$ and threshold $c = 5.0$:
+    \begin{itemize}
+        \item Calculate L2 norm: $\|g\|_2 = \sqrt{(-6.0)^2 + 8.0^2} = \sqrt{36.0 + 64.0} = \sqrt{100.0} = 10.0$.
+        \item Check threshold: since $10.0 > 5.0$, we scale.
+        \item Clipped gradient: $g_{\text{clipped}} = [-6.0, 8.0] \times \frac{5.0}{10.0} = [-3.0, 4.0]$.
+    \end{itemize}
+    \item Given $g = [1.0, 2.0]$ and threshold $c = 3.0$:
+    \begin{itemize}
+        \item Calculate L2 norm: $\|g\|_2 = \sqrt{1^2 + 2^2} = \sqrt{5} \approx 2.236$.
+        \item Check threshold: since $2.236 \le 3.0$, clipping is not triggered. The gradient remains $g_{\text{clipped}} = [1.0, 2.0]$.
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Exercise 84B: SGD with Weight Decay Regularization}
+\begin{enumerate}
+    \item Given $W = [1.0, 1.0]$, $g = [0.5, 0.5]$, $\eta = 0.2$, and $\lambda = 0.5$:
+    \begin{itemize}
+        \item Decay coefficient: $(1 - \eta \lambda) = 1 - (0.2 \times 0.5) = 1 - 0.1 = 0.9$.
+        \item $W_{\text{decay}}[0] = 1.0 \times 0.9 - 0.2 \times 0.5 = 0.9 - 0.1 = 0.8$.
+        \item $W_{\text{decay}}[1] = 1.0 \times 0.9 - 0.2 \times 0.5 = 0.9 - 0.1 = 0.8$.
+        \item Norm: $\|W_{\text{decay}}\|_2 = \sqrt{0.8^2 + 0.8^2} = \sqrt{0.64 + 0.64} = \sqrt{1.28} \approx 1.131$.
+        \item Compare standard SGD: $W_{\text{SGD}} = [1.0 - 0.2(0.5), 1.0 - 0.2(0.5)] = [0.9, 0.9] \implies \|W_{\text{SGD}}\|_2 = \sqrt{0.81 + 0.81} = \sqrt{1.62} \approx 1.273$.
+        Weight decay shrunk the weight norm from $1.273$ to $1.131$.
+    \end{itemize}
+    \item L2 regularization in standard gradient descent adds $\lambda W$ directly to the gradient vector $g$. When using adaptive moment optimizers like Adam, this regularization term is averaged inside the first and second moments, causing the decay rate to be scaled incorrectly for some parameters. AdamW decouples weight decay, applying the decay step directly to the weights after the gradient moment updates are calculated, ensuring stable decay.
+\end{enumerate}
+
+\textbf{Exercise 84C: Tracing a Vanishing Gradient by Hand}
+\begin{enumerate}
+    \item Given $x = 1.0$, $y_{\text{target}} = 1.0$, and $w_i = 0.5$:
+    \begin{itemize}
+        \item Forward pass with skip connections:
+        \begin{itemize}
+            \item $y_1 = 0.5(1.0) + 1.0 = 1.5$
+            \item $y_2 = 0.5(1.5) + 1.5 = 2.25$
+            \item $y_3 = 0.5(2.25) + 2.25 = 3.375$
+            \item Loss upstream gradient: $\frac{\partial \mathcal{L}}{\partial y_3} = y_3 - y_{\text{target}} = 3.375 - 1.0 = 2.375$.
+        \end{itemize}
+        \item Backward pass local derivatives: $\frac{\partial y_i}{\partial y_{i-1}} = w_i + 1 = 1.5$.
+        \item First layer gradient:
+        \begin{equation*}
+        \frac{\partial \mathcal{L}}{\partial w_1} = \frac{\partial \mathcal{L}}{\partial y_3} \cdot (w_3 + 1) \cdot (w_2 + 1) \cdot x = 2.375 \times 1.5 \times 1.5 \times 1.0 = 5.34375
+        \end{equation*}
+        With skip connections, the gradient is amplified instead of decayed.
+    \end{itemize}
+    \item For $L=20$ and $w_i = 0.5$:
+    \begin{itemize}
+        \item Residual multiplier: $\prod_{i=2}^{20} 1.5 = 1.5^{19} \approx 2216.83$.
+        \item Non-residual multiplier: $0.5^{19} \approx 0.0000019$.
+        Without skip connections, the gradient vanishes by a factor of 500,000. With skip connections, the gradient flows back cleanly and is amplified by over 2,200x, guaranteeing early layers continue to learn.
+    \end{itemize}
+\end{enumerate}
+
+\section*{Chapter 9: Activation Functions \& Losses}
+\textbf{Exercise 33: Cross-Entropy Loss}
+\begin{enumerate}
+    \item $L = -\ln(0.195) \approx 1.635$.
+    \item Minimum loss is $0.0$, occurring when the predicted probability of the correct class is exactly $1.0$.
+\end{enumerate}
+\textbf{Exercise 34: MLP Backpropagation}
+\begin{enumerate}
+    \item For $y_{\text{target}} = 3.0 \implies y_{\text{pred}} - y_{\text{target}} = 0 \implies$ all gradients are $0.0$.
+    \item If $x = [-1.0] \implies z_1 = -2.0 \implies h = \text{ReLU}(-2.0) = 0$. The derivative $\text{ReLU}'(-2.0) = 0.0 \implies \frac{\partial L}{\partial w_1} = 0.0$.
+\end{enumerate}
+
+\section*{Chapter 11: Capstone: End-to-End Transformer Block Trace}
+\textbf{Exercise 84A: End-to-End Capstone Calculations}
+\begin{enumerate}
+    \item If the activation function is linear identity:
+    \begin{align*}
+    H_{\text{act}} &= H_1 \approx \begin{bmatrix} 3.1522 & -0.5294 \\ -2.2676 & 1.3352 \end{bmatrix} \\
+    \implies FFN(X) &= H_{\text{act}} W_2 = H_{\text{act}} \approx \begin{bmatrix} 3.1522 & -0.5294 \\ -2.2676 & 1.3352 \end{bmatrix}
+    \end{align*}
+    The final output block is:
+    \begin{equation*}
+    Y = X_{\text{mid}} + FFN(X) \approx \begin{bmatrix} 1.4619 & 3.6213 \\ -1.9639 & -0.6857 \end{bmatrix} + \begin{bmatrix} 3.1522 & -0.5294 \\ -2.2676 & 1.3352 \end{bmatrix} = \begin{bmatrix} 4.6141 & 3.0919 \\ -4.2315 & 0.6495 \end{bmatrix}
+    \end{equation*}
+    \item Post-LayerNorm applies normalization \textit{after} the residual addition: $X_{\text{out}} = \text{Norm}(X_{\text{in}} + \text{Layer}(X_{\text{in}}))$. In Pre-RMSNorm, only the input to the attention/FFN is normalized, leaving the residual stream scale unbounded. Under Post-LayerNorm, the residual additions are normalized, which controls the variance but can destabilize backward propagation in deep networks due to gradient scaling factors.
+\end{enumerate}
+
+\section*{Chapter 12: Capstone: Mathematical Anatomy of a Transformer Block}
+
+\textbf{Exercise 85: Transformer Shape Flow Audit}
+\begin{enumerate}
+    \item Given $B=1$, $T=8$, $d=2048$, $V=50000$, and $H=16$:
+    \begin{itemize}
+        \item Shape of $S$ (Attention Score matrix): $B \times H \times T \times T = (1, 16, 8, 8)$.
+        \item Shape of logits ($z$): $B \times T \times V = (1, 8, 50000)$.
+    \end{itemize}
+    \item The MLP project matrices:
+    \begin{itemize}
+        \item $W_1$ (maps $d \to d_{\text{mlp}}$): shape $(2048, 8192)$.
+        \item $W_2$ (maps $d_{\text{mlp}} \to d$): shape $(8192, 2048)$.
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Exercise 86: Masked Multi-Head Attention Dimensions}
+\begin{enumerate}
+    \item Given $S_{\text{masked}} = \begin{bmatrix} 1 & -\infty & -\infty \\ 1 & 1 & -\infty \\ 2 & 1 & 1 \end{bmatrix}$:
+    Apply Softmax row-by-row:
+    \begin{itemize}
+        \item Row 0: exponents $[e^1, 0, 0] = [2.718, 0, 0]$. Normalized: $[1.0, 0.0, 0.0]$.
+        \item Row 1: exponents $[e^1, e^1, 0] = [2.718, 2.718, 0]$. Normalized: $[0.5, 0.5, 0.0]$.
+        \item Row 2: exponents $[e^2, e^1, e^1] = [7.389, 2.718, 2.718]$. Sum $= 12.825$.
+        Normalized: $[7.389/12.825, 2.718/12.825, 2.718/12.825] \approx [0.576, 0.212, 0.212]$.
+    \end{itemize}
+    Thus, $A = \begin{bmatrix} 1.0 & 0.0 & 0.0 \\ 0.5 & 0.5 & 0.0 \\ 0.576 & 0.212 & 0.212 \end{bmatrix}$.
+    \item Because the causal mask forces all future positions (index $>0$) in the first row to be $-\infty$, the exponent values for these indices become $e^{-\infty} = 0$. Since there is only one non-masked entry left (index 0), its normalized softmax probability must be exactly $1.0$.
+\end{enumerate}
+
+\section*{Chapter 15: Model Alignment, Compression \& Search}
+\textbf{Exercise 46A: BitNet 1.58-bit Ternary Quantization}
+\begin{enumerate}
+    \item Given $W = [0.1, -0.7, 1.5, -0.3]$:
+    \begin{itemize}
+        \item Calculate scale $\beta$:
+        \begin{equation*}
+        \beta = \frac{|0.1| + |-0.7| + |1.5| + |-0.3|}{4} = \frac{0.1 + 0.7 + 1.5 + 0.3}{4} = \frac{2.6}{4} = 0.65
+        \end{equation*}
+        \item Quantize elements via $\tilde{W}_i = \text{clamp}(\text{round}(W_i / \beta), -1, 1)$:
+        \begin{itemize}
+            \item $W_0 = 0.1 \implies \text{round}(0.1 / 0.65) = \text{round}(0.154) = 0 \implies \tilde{W}_0 = 0$.
+            \item $W_1 = -0.7 \implies \text{round}(-0.7 / 0.65) = \text{round}(-1.077) = -1 \implies \tilde{W}_1 = -1$.
+            \item $W_2 = 1.5 \implies \text{round}(1.5 / 0.65) = \text{round}(2.308) = 2 \implies \text{clamp}(2) = 1 \implies \tilde{W}_2 = 1$.
+            \item $W_3 = -0.3 \implies \text{round}(-0.3 / 0.65) = \text{round}(-0.462) = 0 \implies \tilde{W}_3 = 0$.
+        \end{itemize}
+        \item Quantized Ternary vector: $\tilde{W} = [0, -1, 1, 0]$.
+    \end{itemize}
+    \item In custom hardware (like BitNet ASICs or specialized FPGA layouts), a ternary weight matrix restricts parameters to $\{-1, 0, 1\}$. When computing $y = X \tilde{W}$, we bypass multiplication: if $\tilde{W}_{i,j} = 1$, we add $x_j$ to the accumulator; if $\tilde{W}_{i,j} = -1$, we subtract $x_j$; if $\tilde{W}_{i,j} = 0$, we do nothing. This replaces floating-point multiplications (which require large silicon area and energy) with simple additions and subtractions, cutting energy use by over 90%.
+\end{enumerate}
+
+\textbf{Exercise 47: Knowledge \& Self-Distillation}
+\begin{enumerate}
+    \item For $\alpha = 0.0 \implies L_{\text{total}} = L_{\text{CE}} \approx 0.4077$.
+\end{enumerate}
+
+\textbf{Exercise 47A: Retrieval-Augmented Generation (RAG) and Cosine Similarity Retrieval}
+\begin{enumerate}
+    \item Given query vector $q = [-0.8, 0.6]$, database embeddings $d_1 = [0.6, 0.8]$ and $d_2 = [-0.6, 0.8]$:
+    \begin{itemize}
+        \item Dot product $q \cdot d_1 = -0.8(0.6) + 0.6(0.8) = -0.48 + 0.48 = 0.0$.
+        \item Dot product $q \cdot d_2 = -0.8(-0.6) + 0.6(0.8) = 0.48 + 0.48 = 0.96$.
+        \item Vector norms:
+        \begin{equation*}
+        \|q\|_2 = \sqrt{(-0.8)^2 + 0.6^2} = 1.0, \quad \|d_1\|_2 = 1.0, \quad \|d_2\|_2 = 1.0
+        \end{equation*}
+        \item Cosine similarity with Doc 1: $\text{Sim}(q, d_1) = \frac{0.0}{1.0 \times 1.0} = 0.0$.
+        \item Cosine similarity with Doc 2: $\text{Sim}(q, d_2) = \frac{0.96}{1.0 \times 1.0} = 0.96$.
+        \item Since $\text{Sim}(q, d_2) = 0.96 > 0.0$, Doc 2 ("Berlin is the capital of Germany.") is retrieved.
+        \item The augmented prompt is:
+\begin{verbatim}
+Context: Berlin is the capital of Germany.
+Question: Which country is Berlin in?
+Answer:
+\end{verbatim}
+    \end{itemize}
+    \item In production databases containing millions of documents, calculating exact cosine similarity (flat search) against every single vector is computationally slow ($O(N \cdot d)$ complexity). Approximate Nearest Neighbor (ANN) index structures like HNSW (Hierarchical Navigable Small World) or IVF (Inverted File Index) build graph-based or cluster-based shortcuts that find close matches in $O(\log N)$ or $O(\sqrt{N})$ time, unlocking millisecond retrieval latency at the cost of slight precision loss.
+\end{enumerate}
+
+\section*{Chapter 16: Reinforcement Learning \& Alignment Algorithms}
+\textbf{Exercise 51: GRPO Advantages}
+\begin{enumerate}
+    \item For $R = [2.0, 2.0, 2.0, 2.0] \implies \mu = 2.0, \sigma_{\text{std}} = 0.0$. Standard practice adds a small epsilon: $A_i = \frac{r_i - \mu}{\sigma_{\text{std}} + 1e-8} = 0.0$.
+\end{enumerate}
+
+\textbf{Exercise 51A: Kahneman-Tversky Optimization (KTO) Loss}
+\begin{enumerate}
+    \item Given $y = -1$, $\beta = 1.0$, $\lambda = 2.0$, $z_{\text{ref}} = 0.5$.
+    Model probability $\pi_\theta(y \mid x) = 0.4$, reference probability $\pi_{\text{ref}}(y \mid x) = 0.8$:
+    \begin{itemize}
+        \item Implicit reward: $r_\theta(x, y) = 1.0 \times \ln(0.4/0.8) = \ln(0.5) \approx -0.6931$.
+        \item Sigmoid input:
+        \begin{equation*}
+        \text{Input} = y \cdot \lambda \cdot (r_\theta - z_{\text{ref}}) = (-1) \cdot 2.0 \cdot (-0.6931 - 0.5) = (-2.0) \cdot (-1.1931) = 2.3862
+        \end{equation*}
+        \item Sigmoid activation:
+        \begin{equation*}
+        \sigma(2.3862) = \frac{1}{1 + e^{-2.3862}} = \frac{1}{1 + 0.0920} \approx 0.9158
+        \end{equation*}
+        \item KTO Loss:
+        \begin{equation*}
+        L_{\text{KTO}} = -\ln(0.9158) \approx 0.0880
+        \end{equation*}
+    \end{itemize}
+    \item KTO calculates the implicit reward $r_\theta(x,y)$ for each output token. If $z_{\text{ref}}$ is kept static, the model can exploit the loss by shifting all output probabilities higher or lower to artificially inflate rewards. To prevent this, KTO dynamically updates $z_{\text{ref}}$ as a running average of the implicit rewards computed across training batches. This running reference centers the rewards, guaranteeing that the model learns a comparative policy (desirable outputs are pushed above average, undesirable outputs are pushed below average) without requiring paired choice inputs.
+\end{enumerate}
+
+\section*{Chapter 17: Latent \& Diffusion Generative Models}
+\textbf{Exercise 55: Reverse Process Denoising}
+\begin{enumerate}
+    \item $x_{t-1} = \frac{1}{0.9487}(1.2 - 0.1118 \cdot 0.8) \approx 1.0541(1.2 - 0.0894) = 1.0541(1.1106) \approx 1.1707$.
+\end{enumerate}
+
+\section*{Chapter 18: Variational Autoencoders \& Diffusion: The Probabilistic Bridge}
+
+\textbf{Exercise 87: Reparameterization Trick Gradient Check}
+\begin{enumerate}
+    \item Given $\mu = -0.5$, $\sigma = 0.8$, and $\epsilon = 1.5$:
+    \begin{itemize}
+        \item Latent code: $z = \mu + \sigma \cdot \epsilon = -0.5 + (0.8 \times 1.5) = -0.5 + 1.2 = 0.7$.
+        \item Partial derivatives: $\frac{\partial z}{\partial \mu} = 1.0$, and $\frac{\partial z}{\partial \sigma} = \epsilon = 1.5$.
+    \end{itemize}
+    \item If we sample $z$ directly from a random distribution, the sampling operation is a stochastic black box. There is no analytic derivative for sampling, so we cannot define how a small change in $\mu$ or $\sigma$ affects $z$.
+\end{enumerate}
+
+\textbf{Exercise 88: DDPM Forward Noise Step}
+\begin{enumerate}
+    \item Given $x_0 = 1.0$, $\bar{\alpha}_t = 0.81$, and $\epsilon = 0.5$:
+    \begin{itemize}
+        \item Signal scale: $\sqrt{0.81} = 0.9$.
+        \item Noise scale: $\sqrt{1 - 0.81} = \sqrt{0.19} \approx 0.436$.
+        \item Compute: $x_t = (0.9 \times 1.0) + (0.436 \times 0.5) = 0.9 + 0.218 = 1.118$.
+    \end{itemize}
+    \item As $t \to T$, $\bar{\alpha}_t \to 0$. The signal coefficient $\sqrt{\bar{\alpha}_t}$ goes to $0$, and the noise coefficient $\sqrt{1 - \bar{\alpha}_t}$ goes to $1$. Thus, the initial signal $x_0$ is completely erased, and the noisy state $x_t$ converges to a standard normal distribution $\mathcal{N}(0, I)$ of pure Gaussian noise.
+\end{enumerate}
+
+\section*{Chapter 19: How a Generative Model Is Actually Trained}
+
+\textbf{Exercise 89: Adam Weight Decay Step}
+\begin{enumerate}
+    \item Given $w = 1.0$, $g = 0.8$, $\eta = 0.1$, and $\lambda = 0.1$:
+    \begin{itemize}
+        \item Penalty: $\lambda \cdot w = 0.1 \times 1.0 = 0.1$.
+        \item Total gradient: $g_{\text{total}} = 0.8 + 0.1 = 0.9$.
+        \item Update: $w \leftarrow 1.0 - (0.1 \times 0.9) = 1.0 - 0.09 = 0.91$.
+    \end{itemize}
+    \item If $g=0$, the parameter update becomes $w \leftarrow w - \eta \cdot \lambda \cdot w = (1 - \eta\lambda) w$. Since $\eta\lambda$ is positive and small, the term $(1 - \eta\lambda)$ is strictly less than $1.0$, which scales $w$ down at each step, causing it to decay exponentially toward $0$ in the absence of active task gradients.
+\end{enumerate}
+
+\textbf{Exercise 90: Learning Rate Cosine Decay Schedule}
+\begin{enumerate}
+    \item Given $\eta_{\text{max}} = 0.1$, $\eta_{\text{min}} = 0.0$, and $T_{\text{max}} = 4$:
+    \begin{itemize}
+        \item At $t=0$: $\cos(0) = 1.0$. $\eta_0 = 0.0 + \frac{1}{2}(0.1)(1 + 1) = 0.1$ (maximum).
+        \item At $t=4$: $\cos(\pi) = -1.0$. $\eta_4 = 0.0 + \frac{1}{2}(0.1)(1 - 1) = 0.0$ (minimum).
+    \end{itemize}
+    \item Warm-up increases the learning rate slowly from zero to prevent gradient explosion and training instability during the first few steps when the network has random weights and the initial losses are extremely high.
+\end{enumerate}
+
+\section*{Chapter 20: Comparative Analysis: LLM vs VAE vs Diffusion}
+
+\textbf{Exercise 91: Probability Object Matching}
+\begin{enumerate}
+    \item The model generates video frames starting from noise and refining step-by-step over 100 iterations. This is a \textbf{Diffusion model} (using iterative denoising).
+    \item The model maps input data to a compressed 128D latent vector and reconstructs the data, optimized with a KL regularization term. This is a \textbf{Variational Autoencoder (VAE)}.
+\end{enumerate}
+
+\textbf{Exercise 92: Identifying Denoising Loss Backprop Paths}
+\begin{enumerate}
+    \item Given $\epsilon = -1.0$ and $\epsilon_\theta = -0.8$:
+    \begin{itemize}
+        \item Loss: $\mathcal{L} = (-1.0 - (-0.8))^2 = (-0.2)^2 = 0.04$.
+        \item Derivative: $\frac{\partial \mathcal{L}}{\partial \epsilon_\theta} = 2(\epsilon_\theta - \epsilon) = 2(-0.8 - (-1.0)) = 2(0.2) = 0.4$.
+    \end{itemize}
+    \item When the network prediction is smaller than the true noise, increasing the prediction reduces the error. Therefore, the gradient has a positive sign to indicate that increasing the parameter value will increase the loss, which in gradient descent (subtracting the gradient) will guide the parameter value downwards.
+\end{enumerate}
+
+
+\textbf{Exercise 93: Probability Temperature Scaling}
+\begin{enumerate}
+    \item Given logits $z = [3.0, 0.0]$:
+    \begin{itemize}
+        \item \textbf{Cold ($T_{\text{temp}}=0.5$):} Scaled logits: $z/0.5 = [6.0, 0.0]$. Exponents: $e^6 \approx 403.43, e^0=1$. Sum $=404.43$. Probabilities: $[403.43/404.43, 1/404.43] \approx [0.9975, 0.0025]$.
+        \item \textbf{Hot ($T_{\text{temp}}=3.0$):} Scaled logits: $z/3.0 = [1.0, 0.0]$. Exponents: $e^1 \approx 2.718, e^0=1$. Sum $=3.718$. Probabilities: $[2.718/3.718, 1/3.718] \approx [0.731, 0.269]$.
+    \end{itemize}
+    \item As $T_{\text{temp}} \to 0$ (approaching zero temperature), the scaled logit of the maximum value tends to infinity relative to the others. Consequently, the probability of the maximum logit converges to $1.0$, and all other token probabilities converge to $0.0$, making the sampling process deterministic (equivalent to greedy argmax).
+\end{enumerate}
+
+\textbf{Exercise 94: Bayes' Rule and Posterior Inference}
+\begin{enumerate}
+    \item Given priors $P(H_1) = 0.90$, $P(H_2) = 0.10$ and likelihoods $P(E \mid H_1) = 0.01$, $P(E \mid H_2) = 0.10$:
+    \begin{itemize}
+        \item Marginal: $P(E) = (0.01 \times 0.90) + (0.10 \times 0.10) = 0.009 + 0.010 = 0.019$.
+        \item Posterior: $P(H_2 \mid E) = \frac{0.10 \times 0.10}{0.019} = \frac{0.010}{0.019} \approx 0.526$ (52.6\%).
+    \end{itemize}
+    \item A strong prior (like $P(H_1) = 0.99$) means that even if AI is 10 times more likely to say ``delve'', the prior belief that the source is human is so massive that observing delve only increases the AI posterior slightly, showing how priors act as regularizers against noise in the evidence.
+\end{enumerate}
+
+\textbf{Exercise 95: 1D Gaussian Density and Z-Score}
+\begin{enumerate}
+    \item Given $\mu=4, \sigma=1$ at $x=4$ ($z=0$):
+    \begin{itemize}
+        \item Z-score: $z = (4-4)/1 = 0$.
+        \item Scale: $\frac{1}{\sqrt{2\pi \cdot 1}} = \frac{1}{\sqrt{2\pi}} \approx \frac{1}{2.5066} \approx 0.3989$.
+        \item Exponent: $e^{-\frac{1}{2}(0)^2} = e^0 = 1.0$.
+        \item Density: $f(4) = 0.3989 \times 1.0 = 0.3989$.
+    \end{itemize}
+    \item The Gaussian PDF is proportional to $e^{-\frac{1}{2}z^2}$. Since $z^2 \geq 0$ for all real numbers, the exponent term $-\frac{1}{2}z^2$ is always less than or equal to zero. The function $e^{-u}$ achieves its maximum value of $1.0$ at $u=0$. Therefore, the density is maximized when the Z-score is exactly zero (meaning $x$ is equal to the mean $\mu$).
+\end{enumerate}
+
+\section*{Chapter 21: Multimodal Foundations}
+\textbf{Exercise 57: CLIP Contrastive Alignment}
+\begin{enumerate}
+    \item Given $S_1 = [0.6, 0.8]$:
+    \begin{itemize}
+        \item Exponentials: $e^{0.6} \approx 1.8221$, $e^{0.8} \approx 2.2255$. Sum $= 1.8221 + 2.2255 = 4.0476$.
+        \item Probabilities: $P_{1,0} = 1.8221 / 4.0476 \approx 0.4502$, $P_{1,1} = 2.2255 / 4.0476 \approx 0.5498$.
+        \item Loss: $L_1 = -\ln(P_{1,1}) = -\ln(0.5498) \approx 0.5982$.
+    \end{itemize}
+    \item The minimum possible loss for a single pair is $0.0$, which occurs when the probability of the correct pair is $1.0$. As batch size $N$ increases, classification difficulty scales up because the denominator contains more negative pairs, making the baseline loss higher but forcing more robust representation boundaries.
+\end{enumerate}
+
+\textbf{Exercise 58: Sora's DiT Adaptive LayerNorm (AdaLN)}
+\begin{enumerate}
+    \item Given condition vector $e_{\text{cond}} = [0.0, 1.0]$:
+    \begin{itemize}
+        \item Scale: $\gamma = [0.0, 1.0] W_{\text{scale}} = [0.0, 1.0]$.
+        \item Shift: $\beta = [0.0, 1.0] W_{\text{shift}} = [3.0, 0.0]$.
+        \item Output: $y_0 = 0.0(0.5) + 3.0 = 3.0$, $y_1 = 1.0(-0.5) + 0.0 = -0.5$.
+        \item Result: $Y = [3.0, -0.5]$.
+    \end{itemize}
+    \item AdaLN parameters are estimated via a single linear projection layer of shape scaling/shifting parameters, which scales as $O(d)$ operations. In contrast, cross-attention requires appending prompt tokens directly to the sequence, which scales quadratically ($O(L^2)$ attention projections), making normalization-based conditioning computationally far cheaper.
+\end{enumerate}
+
+\textbf{Exercise 58A: Multimodal Video Spacetime Patching}
+\begin{enumerate}
+    \item Given $x = [0.6, 0.2]^T$, $W_{\text{proj}} = \begin{bmatrix} 1.0 & 2.0 \\ -1.0 & 1.0 \end{bmatrix}$, and bias $b = \begin{bmatrix} 0.5 \\ 0.0 \end{bmatrix}$:
+    \begin{align*}
+    p &= x^T W_{\text{proj}} + b \\
+    &= \begin{bmatrix} 0.6 & 0.2 \end{bmatrix} \begin{bmatrix} 1.0 & 2.0 \\ -1.0 & 1.0 \end{bmatrix} + \begin{bmatrix} 0.5 \\ 0.0 \end{bmatrix} \\
+    &= \begin{bmatrix} 0.6(1.0) + 0.2(-1.0) & 0.6(2.0) + 0.2(1.0) \end{bmatrix} + \begin{bmatrix} 0.5 \\ 0.0 \end{bmatrix} \\
+    &= \begin{bmatrix} 0.4 & 1.4 \end{bmatrix} + \begin{bmatrix} 0.5 \\ 0.0 \end{bmatrix} = \begin{bmatrix} 0.9 & 1.4 \end{bmatrix}
+    \end{align*}
+\end{enumerate}
+
+\textbf{Exercise 58B: Audio Spectrogram Patch Projection}
+\begin{enumerate}
+    \item Given $a = [0.4, 0.8]^T$, $W_a = \begin{bmatrix} 1.0 & -1.0 \\ 0.5 & 2.0 \end{bmatrix}$, and bias $b_a = \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix}$:
+    \begin{align*}
+    p_{\text{audio}} &= a^T W_a + b_a \\
+    &= \begin{bmatrix} 0.4 & 0.8 \end{bmatrix} \begin{bmatrix} 1.0 & -1.0 \\ 0.5 & 2.0 \end{bmatrix} + \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix} \\
+    &= \begin{bmatrix} 0.4(1.0) + 0.8(0.5) & 0.4(-1.0) + 0.8(2.0) \end{bmatrix} + \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix} \\
+    &= \begin{bmatrix} 0.8 & 1.2 \end{bmatrix} + \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix} = \begin{bmatrix} 0.9 & 1.3 \end{bmatrix}
+    \end{align*}
+\end{enumerate}
+
+\textbf{Exercise 76: Multimodal Video Spacetime Patching}
+\begin{enumerate}
+    \item Given $x = [0.6, 0.2]^T$, $W_{\text{proj}} = \begin{bmatrix} 1.0 & 2.0 \\ -1.0 & 1.0 \end{bmatrix}$, and bias $b = \begin{bmatrix} 0.5 \\ 0.0 \end{bmatrix}$:
+    \begin{align*}
+    p &= x^T W_{\text{proj}} + b \\
+    &= \begin{bmatrix} 0.6 & 0.2 \end{bmatrix} \begin{bmatrix} 1.0 & 2.0 \\ -1.0 & 1.0 \end{bmatrix} + \begin{bmatrix} 0.5 \\ 0.0 \end{bmatrix} \\
+    &= \begin{bmatrix} 0.6(1.0) + 0.2(-1.0) & 0.6(2.0) + 0.2(1.0) \end{bmatrix} + \begin{bmatrix} 0.5 \\ 0.0 \end{bmatrix} \\
+    &= \begin{bmatrix} 0.4 & 1.4 \end{bmatrix} + \begin{bmatrix} 0.5 \\ 0.0 \end{bmatrix} = \begin{bmatrix} 0.9 & 1.4 \end{bmatrix}
+    \end{align*}
+\end{enumerate}
+
+\textbf{Exercise 77: Audio Spectrogram Patch Projection}
+\begin{enumerate}
+    \item Given $a = [0.4, 0.8]^T$, $W_a = \begin{bmatrix} 1.0 & -1.0 \\ 0.5 & 2.0 \end{bmatrix}$, and bias $b_a = \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix}$:
+    \begin{align*}
+    p_{\text{audio}} &= a^T W_a + b_a \\
+    &= \begin{bmatrix} 0.4 & 0.8 \end{bmatrix} \begin{bmatrix} 1.0 & -1.0 \\ 0.5 & 2.0 \end{bmatrix} + \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix} \\
+    &= \begin{bmatrix} 0.4(1.0) + 0.8(0.5) & 0.4(-1.0) + 0.8(2.0) \end{bmatrix} + \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix} \\
+    &= \begin{bmatrix} 0.8 & 1.2 \end{bmatrix} + \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix} = \begin{bmatrix} 0.9 & 1.3 \end{bmatrix}
+    \end{align*}
+\end{enumerate}
+
+\section*{Chapter 22: Model Context Protocol (MCP) \& Agentic Workflows}
+\textbf{Exercise 59: Agentic Context Accumulation and API Cost Math}
+\begin{enumerate}
+    \item Given $P=200, U=100, C=50, O=150$ for $K=5$ turns:
+    \begin{itemize}
+        \item Turn-wise delta $\Delta = U + C + O = 300$ tokens.
+        \item Turn 1: $I_1 = 200 + 100 = 300$.
+        \item Turn 2: $I_2 = 200 + 300 + 100 = 600$.
+        \item Turn 3: $I_3 = 200 + 600 + 100 = 900$.
+        \item Turn 4: $I_4 = 200 + 900 + 100 = 1200$.
+        \item Turn 5: $I_5 = 200 + 1200 + 100 = 1500$.
+        \item Total input tokens processed: $T_{\text{input}} = 300 + 600 + 900 + 1200 + 1500 = 4500$ tokens.
+    \end{itemize}
+    \item Summing the arithmetic series gives:
+    \begin{equation*}
+    T_{\text{input}} = K \cdot (P + U) + \frac{K(K-1)}{2} (U + C + O)
+    \end{equation*}
+    which scales quadratically ($O(K^2)$) with the loop depth $K$. Because API billing is linear in processed tokens, the quadratic scaling of cumulative input tokens makes long agent loops highly expensive and increases processing latency.
+\end{enumerate}
+
+\textbf{Exercise 60: Agentic Tool Selection via Probability Vectors}
+\begin{enumerate}
+    \item Given logits $z = [1.5, 3.0, 0.5]$ and confidence threshold $\tau = 0.70$:
+    \begin{itemize}
+        \item Exponentials: $e^{1.5} \approx 4.482$, $e^{3.0} \approx 20.086$, $e^{0.5} \approx 1.649$. Sum $= 26.217$.
+        \item Probabilities: $P = [0.1710, 0.7661, 0.0629]$.
+        \item Top tool is Index 2 (\texttt{web\_search}) with probability $0.7661$.
+        \item Since $0.7661 \ge 0.70$, the confidence threshold is met, and the agent executes the tool.
+    \end{itemize}
+    \item A higher temperature $T=2.0$ scales logits down by half, which flattens the resulting Softmax distribution. This reduces the peak probability of the top-predicted tool, making the agent more likely to fall below the threshold $\tau$ and fail to route the request to a tool, defaulting instead to general LLM reasoning.
+\end{enumerate}
+
+\section*{Chapter 23: Advanced Deep Learning Foundations}
+\textbf{Exercise 61: Autoregressive KV Cache Generation Step}
+\begin{enumerate}
+    \item If the query changes to $q_2 = [0.0, 1.0]$:
+    \begin{itemize}
+        \item Attention logits $S_2 = [0.0, 1.0] \begin{bmatrix} 1.0 & 0.0 & 1.0 \\ 0.0 & 2.0 & -1.0 \end{bmatrix} = [0.0, 2.0, -1.0]$.
+        \item Scale by $1/\sqrt{2} \approx 0.7071 \implies S_{\text{scaled}} \approx [0.0, 1.4142, -0.7071]$.
+        \item Softmax: Exponentials $[e^{0.0}, e^{1.4142}, e^{-0.7071}] \approx [1.000, 4.1132, 0.4930]$. Sum = $5.6062$.
+        \item Attention weights: $A_2 \approx [0.1784, 0.7337, 0.0879]$.
+        \item Output vector $O_2 = 0.1784 \cdot [2.0, 1.0] + 0.7337 \cdot [1.0, 0.0] + 0.0879 \cdot [0.0, 2.0] \approx [1.0905, 0.3542]$.
+    \end{itemize}
+    \item Caching keys and values requires storing past token representations in memory (DRAM limit). This is memory-bandwidth bound. However, it avoids computing past keys and values at each generation step, which saves trillions of floating-point computations (FLOPS).
+\end{enumerate}
+
+\textbf{Exercise 62: Adam Optimizer Parameter Update}
+\begin{enumerate}
+    \item If the gradient is $g_1 = -0.4$:
+    \begin{itemize}
+        \item First moment: $m_1 = 0.9(0) + 0.1(-0.4) = -0.04 \implies \hat{m}_1 = -0.4$.
+        \item Second moment: $v_1 = 0.999(0) + 0.001(-0.4)^2 = 0.00016 \implies \hat{v}_1 = 0.16$.
+        \item Parameter update: $\theta_1 = 1.5 - \frac{0.1}{\sqrt{0.16}} (-0.4) = 1.5 - \frac{0.1}{0.4} (-0.4) = 1.5 + 0.1 = 1.6$.
+    \end{itemize}
+    \item Standard Adam applies weight decay after calculating moments (adding the decay penalty to the gradient $g_t$), which scales gradients incorrectly. AdamW applies weight decay directly to the parameters ($\theta_t = \theta_{t-1} - \eta \lambda \theta_{t-1} - \dots$), keeping weight decay decoupled from historical gradient scaling.
+\end{enumerate}
+
+\textbf{Exercise 62A: Linear Warmup Learning Rate Schedule}
+\begin{enumerate}
+    \item Given $\eta_{\text{max}} = 0.0003$ and $T_{\text{warmup}} = 3$:
+    \begin{itemize}
+        \item Step 1: $\eta_1 = 0.0003 \times 1/3 = 0.0001$.
+        \item Step 2: $\eta_2 = 0.0003 \times 2/3 = 0.0002$.
+        \item Step 3: $\eta_3 = 0.0003 \times 3/3 = 0.0003$.
+    \end{itemize}
+    \item In early steps, gradients are highly volatile because parameters are initialized randomly. A large learning rate would multiply these volatile gradients into massive parameter updates, causing training instability or divergence. Warmup starts with small updates, letting the model stabilize before stepping faster.
+\end{enumerate}
+
+\textbf{Exercise 63: Language Model Perplexity (PPL)}
+\begin{enumerate}
+    \item For $L_{\text{CE}} = 0.0 \implies \text{PPL} = e^0 = 1.0$. This represents a model that is $100\%$ certain of the correct target token at every position, indicating zero confusion or zero branching factor.
+    \item For $L_{\text{CE}} = 2.3026 \implies \text{PPL} = e^{2.3026} \approx 10.0$.
+\end{enumerate}
+
+\textbf{Exercise 64: Generative Adversarial Network (GAN) Minimax Loss}
+\begin{enumerate}
+    \item If $D(G(z)) = 0.9$:
+    \begin{itemize}
+        \item Discriminator Loss $L_D = -\ln(0.8) - \ln(1 - 0.9) \approx 0.2231 - \ln(0.1) \approx 0.2231 - (-2.3026) = 2.5257$.
+        \item Generator Loss $L_G = -\ln(0.9) \approx 0.1054$.
+    \end{itemize}
+    \item Early in training, the Generator is poor, and the Discriminator easily rejects fake images, meaning $D(G(z)) \approx 0$. If we use the original minimax loss term $\ln(1 - D(G(z)))$, its derivative is very close to $0.0$ when $D(G(z)) \approx 0$, leading to vanishing gradients. Using the non-saturating target $-\ln D(G(z))$ provides much stronger gradients when the generator is failing.
+\end{enumerate}
+
+\section*{Chapter 23: Advanced Deep Learning Foundations (Continued)}
+\textbf{Exercise 65: 2D Convolution (U-Net Backbone)}
+\begin{enumerate}
+    \item With padding $p=1$ and stride $s=1$, the padded input size is $5 \times 5$, yielding a $4 \times 4$ output:
+    \begin{itemize}
+        \item $Y_{0,0}$ uses top-left patch (all zeros) $\implies Y_{0,0} = 0.5$.
+        \item $Y_{1,1}$ uses patch starting at row 1, col 1: $\begin{bmatrix} 1 & 2 \\ 0 & 1 \end{bmatrix} \cdot \begin{bmatrix} 1 & 0 \\ 0 & -1 \end{bmatrix} + 0.5 = 1 - 1 + 0.5 = 0.5$.
+    \end{itemize}
+    \item Output dimension size $O$ for input size $W$, filter size $K$, padding $p$, and stride $s$:
+    \begin{equation*}
+    O = \left\lfloor \frac{W - K + 2p}{s} \right\rfloor + 1
+    \end{equation*}
+\end{enumerate}
+
+\textbf{Exercise 66: Max Pooling and Downsampling}
+\begin{enumerate}
+    \item Average Pooling with window size $F=2$, stride $s=2$ on input $Y$:
+    \begin{equation*}
+    \text{Avg} = \frac{0.5 + 1.5 + 0.5 - 1.5}{4} = \frac{1.0}{4} = 0.25
+    \end{equation*}
+    \item Max pooling is a non-differentiable deterministic operation (using subgradient routing) containing no parameters. Strided convolutions contain learnable weight parameters, allowing the network to dynamically optimize how it pools and downsamples features during training.
+\end{enumerate}
+
+\textbf{Exercise 67: Vision Transformer (ViT) Patch Projection}
+\begin{enumerate}
+    \item Adding patch bias $b_E = [0.5, -0.5]^T$:
+    \begin{itemize}
+        \item $z_1' = [1.0, 3.0]^T + [0.5, -0.5]^T = [1.5, 2.5]^T$.
+        \item $z_2' = [0.0, 1.0]^T + [0.5, -0.5]^T = [0.5, 0.5]^T$.
+    \end{itemize}
+    \item The learnable \texttt{[CLS]} token embedding is placed at the beginning of the sequence to serve as a global summary representer. Through self-attention layers, it aggregates semantic information from all spatial patch tokens, which is then fed to the classification head.
+\end{enumerate}
+
+\textbf{Exercise 68: Model Quantization (Symmetric vs. Asymmetric INT8)}
+\begin{enumerate}
+    \item Quantize $x = -1.0$:
+    \begin{equation*}
+    q = \text{round}\left( \frac{-1.0}{0.0196} \right) + 102 = -51 + 102 = 51
+    \end{equation*}
+    \item Symmetric signed INT8 quantization (range $[-128, 127]$):
+    \begin{itemize}
+        \item Absolute max: $\max(|-2.0|, |3.0|) = 3.0 \implies$ Scale $S = 3.0 / 127 \approx 0.0236$.
+        \item Quantize $x = 0.5 \implies q = \text{round}(0.5 / 0.0236) = \text{round}(21.19) = 21$.
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Exercise 69: LSTM Gated Recurrence Cell}
+\begin{enumerate}
+    \item If forget bias $b_f = 1.0$:
+    \begin{itemize}
+        \item $f_t = \sigma(1.0) \approx 0.7311 \implies c_t \approx 0.7311(1.0) + 0.2689(0.7616) \approx 0.7311 + 0.2043 = 0.9354$.
+        \item Hidden state $h_t = 0.7311 \cdot \tanh(0.9354) \approx 0.7311 \cdot 0.7331 \approx 0.5360$.
+    \end{itemize}
+    \item LSTMs are inherently sequential (step $t$ requires step $t-1$ hidden state), preventing sequence parallelization during GPU training. Transformers use self-attention to process all sequence positions concurrently, enabling highly efficient parallel training.
+\end{enumerate}
+
+\textbf{Exercise 70: Toy Model of Superposition}
+\begin{enumerate}
+    \item If the input features are $f_1 = 0.0, f_2 = 3.5$:
+    \begin{itemize}
+        \item Encode: $h = 0.0 \cdot [1.0] + 3.5 \cdot [-1.0] = [-3.5]$.
+        \item Decode feature 1: $\hat{f}_1 = \text{ReLU}(1.0 \cdot -3.5) = \text{ReLU}(-3.5) = 0.0$.
+        \item Decode feature 2: $\hat{f}_2 = \text{ReLU}(-1.0 \cdot -3.5) = \text{ReLU}(3.5) = 3.5$.
+        \item The reconstruction is perfect.
+    \end{itemize}
+    \item Orthogonality means that $w_i^T w_j = 0$ for $i \ne j$. If weight vectors are orthogonal, projecting the representation $h$ along $w_i$ yields zero contribution from all other features ($w_i^T (f_j w_j) = 0$), eliminating feature interference entirely. When the hidden dimension is smaller than the number of features, we cannot make all weight vectors orthogonal, so we aim for them to be \textit{nearly} orthogonal (minimizing cosine similarities) to minimize interference.
+\end{enumerate}
+
+\textbf{Exercise 71: Deterministic Autoencoder (Latent Bottleneck)}
+\begin{enumerate}
+    \item If the input is $x = [-1.0, -2.0]^T$:
+    \begin{itemize}
+        \item Encoder projection: $z_E = \begin{bmatrix} 2.0 & 1.0 \end{bmatrix} \begin{bmatrix} -1.0 \\ -2.0 \end{bmatrix} = 2.0(-1.0) + 1.0(-2.0) = -4.0$.
+        \item Latent representation: $h = \text{ReLU}(-4.0) = 0.0$.
+        \item Reconstruction: $\hat{x} = W_D h + b_D = \begin{bmatrix} 0.5 \\ -0.5 \end{bmatrix} (0.0) + \begin{bmatrix} 0.0 \\ 0.0 \end{bmatrix} = \begin{bmatrix} 0.0 \\ 0.0 \end{bmatrix}$.
+        \item Loss $L_{\text{MSE}} = \frac{(-1.0 - 0.0)^2 + (-2.0 - 0.0)^2}{2} = \frac{1.0 + 4.0}{2} = 2.5$.
+    \end{itemize}
+    \item A Denoising Autoencoder (DAE) takes a corrupted/noisy version of the input $\tilde{x} = x + \delta$ as its encoder input, but calculates reconstruction loss against the \textit{original, clean} input $x$. This forces the network to learn to remove noise and discover the underlying structure (manifold) of the data rather than simply learning an identity mapping.
+\end{enumerate}
+
+\section*{Chapter 24: Building a GPT from Scratch (nanoGPT Style)}
+\textbf{Exercise 72: Parameter Counting in nanoGPT}
+\begin{enumerate}
+    \item For GPT-2 Small with $V=50257$, $C_{\text{context}}=1024$, $d=768$, and $n_{\text{layer}}=12$:
+    \begin{itemize}
+        \item Embeddings: $W_{\text{te}} = 50257 \times 768 = 38,597,376$ weights. $W_{\text{pe}} = 1024 \times 768 = 786,432$ weights.
+        \item Per Block ($d=768$):
+        \begin{itemize}
+            \item Attention: $W_{\text{attn}} = 768 \times (3 \cdot 768) + 768 \times 768 = 1,769,472 + 589,824 = 2,359,296$ weights.
+            \item MLP: $W_{\text{mlp}} = 768 \times (4 \cdot 768) + (4 \cdot 768) \times 768 = 2,359,296 + 2,359,296 = 4,718,592$ weights.
+            \item LayerNorms: $2 \times (2 \cdot 768) = 3,072$ parameters.
+            \item Total per block = $2,359,296 + 4,718,592 + 3,072 = 7,080,960$ parameters.
+        \end{itemize}
+        \item For 12 blocks: $12 \times 7,080,960 = 84,971,520$ parameters.
+        \item Final LayerNorm: $2 \times 768 = 1,536$ parameters.
+        \item LM Head: Shared with $W_{\text{te}}$ (tied), so 0 additional parameters.
+        \item Total = $38,597,376 \text{ (WTE)} + 786,432 \text{ (WPE)} + 84,971,520 \text{ (Blocks)} + 1,536 \text{ (Final LN)} = 124,356,864$ parameters (approx. 124M parameters).
+    \end{itemize}
+    \item Adding biases to the mini-GPT model ($V=1000, C=256, d=128, n_{\text{layer}}=2$):
+    \begin{itemize}
+        \item Embeddings: Embeddings do not have biases. Total = $160,768$.
+        \item Attention bias per block: $3d$ (for \texttt{c\_attn}) $+ d$ (for \texttt{c\_proj}) $= 4d = 512$ parameters.
+        \item MLP bias per block: $4d$ (for \texttt{c\_fc}) $+ d$ (for \texttt{c\_proj}) $= 5d = 640$ parameters.
+        \item Total block bias = $512 + 640 = 1152$. Total parameters per block = $197,120 + 1152 = 198,272$.
+        \item For 2 blocks: $2 \times 198,272 = 396,544$.
+        \item LM Head: $128 \times 1000$ (no bias).
+        \item Total = $160,768 + 396,544 + 256 \text{ (Final LN)} + 128,000 = 685,568$ parameters.
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Exercise 73: nanoGPT Causal Self-Attention Trace}
+\begin{enumerate}
+    \item If $X_{\text{norm}} = \begin{bmatrix} 1.0 & 1.0 \\ 1.0 & -1.0 \end{bmatrix}$:
+    \begin{itemize}
+        \item $Q = \begin{bmatrix} 1.0 & 1.0 \\ 1.0 & -1.0 \end{bmatrix}$, $K = \begin{bmatrix} 1.0 & 1.0 \\ -1.0 & 1.0 \end{bmatrix}$, $V = \begin{bmatrix} 2.0 & 2.0 \\ 2.0 & -2.0 \end{bmatrix}$.
+        \item Logits $Q K^T = \begin{bmatrix} 2.0 & 0.0 \\ 0.0 & -2.0 \end{bmatrix}$.
+        \item Scale by $1/\sqrt{2} \approx 0.7071 \implies S_{\text{scaled}} \approx \begin{bmatrix} 1.4142 & 0.0 \\ 0.0 & -1.4142 \end{bmatrix}$.
+        \item Causal Masking: $S_{\text{masked}} \approx \begin{bmatrix} 1.4142 & -\infty \\ 0.0 & -1.4142 \end{bmatrix}$.
+        \item Softmax:
+        \begin{itemize}
+            \item Row 0: $[e^{1.4142}, e^{-\infty}] \approx [4.1132, 0.0] \implies A_0 = [1.0, 0.0]$.
+            \item Row 1: $[e^{0.0}, e^{-1.4142}] \approx [1.000, 0.2431] \implies \text{Sum} = 1.2431 \implies A_1 \approx [0.8044, 0.1956]$.
+        \end{itemize}
+        \item Output $Y_{\text{head}} = A V = \begin{bmatrix} 1.0 & 0.0 \\ 0.8044 & 0.1956 \end{bmatrix} \begin{bmatrix} 2.0 & 2.0 \\ 2.0 & -2.0 \end{bmatrix} = \begin{bmatrix} 2.0 & 2.0 \\ 2.0 & 1.2176 \end{bmatrix}$.
+    \end{itemize}
+    \item The transposition \texttt{transpose(1, 2)} swaps sequence length $T$ and number of heads $n_{\text{head}}$. This moves the head dimension to position 1, changing the shape to \texttt{(batch\_size, n\_head, seq\_len, head\_dim)}. Batch matrix multiplication \texttt{@} in PyTorch computes matrix products over the last two dimensions, allowing PyTorch to perform attention lookups for all heads in parallel.
+\end{enumerate}
+
+\section*{Chapter 25: PyTorch Implementations \& Classical Runtimes}
+\textbf{Exercise 110: Tensor Shape Debugging and view operations}
+\begin{enumerate}
+    \item After calling \texttt{X.transpose(0, 1)}, the shape of the tensor is permuted from \texttt{(4, 8, 16)} to \texttt{(8, 4, 16)}. To flatten this to shape \texttt{(32, 16)}, calling \texttt{X.view(32, 16)} directly fails because transposition makes the layout non-contiguous. The correct PyTorch syntax is:
+    \begin{lstlisting}
+    Y = X.transpose(0, 1).contiguous().view(32, 16)
+    \end{lstlisting}
+    \item In PyTorch, \texttt{.reshape()} attempts to return a view of the tensor if the stride is compatible, but if the tensor is non-contiguous, it silently makes a copy of the data in memory. This succeeds where \texttt{.view()} throws an error, but introduces a hidden copy operation that increases latency and GPU VRAM usage.
+\end{enumerate}
+
+\section*{Chapter 26: KV Cache Compression \& TurboQuant}
+\textbf{Exercise 74: KV Cache Memory and Complexity}
+\begin{enumerate}
+    \item Given $B=4$, $T=2048$, $d=8192$, $L=8$, using 16-bit float (2 bytes per value):
+    \begin{align*}
+    \text{Values} &= 2 \times B \times T \times d \times L \\
+    &= 2 \times 4 \times 2048 \times 8192 \times 8 \\
+    &= 1,073,741,824 \text{ values} \\
+    \text{Bytes} &= 1,073,741,824 \times 2 = 2,147,483,648 \text{ bytes} \\
+    \text{MB} &= 2,147,483,648 / 1,000,000 \approx 2,147.5 \text{ MB} \quad (\approx 2.15 \text{ GB})
+    \end{align*}
+\end{enumerate}
+
+\textbf{Exercise 75: TurboQuant Online Compression}
+\begin{enumerate}
+    \item Rotated Vector:
+    \begin{align*}
+    y &= R x = \frac{1}{\sqrt{2}} \begin{bmatrix} 1 & 1 \\ 1 & -1 \end{bmatrix} \begin{bmatrix} 3.0 \\ 1.0 \end{bmatrix} \\
+    &= \frac{1}{\sqrt{2}} \begin{bmatrix} 3.0 + 1.0 \\ 3.0 - 1.0 \end{bmatrix} = \frac{1}{\sqrt{2}} \begin{bmatrix} 4.0 \\ 2.0 \end{bmatrix} = \begin{bmatrix} 2.8284 \\ 1.4142 \end{bmatrix}
+    \end{align*}
+    \item Quantize using $S=1.0, Z=0$ to range $[-3, 3]$:
+    \begin{align*}
+    q_1 &= \text{round}(2.8284) = 3 \implies \hat{y}_1 = 3.0 \\
+    q_2 &= \text{round}(1.4142) = 1 \implies \hat{y}_2 = 1.0
+    \end{align*}
+    Dequantized vector $\hat{y} = \begin{bmatrix} 3.0 \\ 1.0 \end{bmatrix}$.
+    \item 1-bit sign correction of residual $e = y - \hat{y}$:
+    \begin{align*}
+    e_1 &= 2.8284 - 3.0 = -0.1716 \implies c_1 = \text{sign}(e_1) = -1 \\
+    e_2 &= 1.4142 - 1.0 = +0.4142 \implies c_2 = \text{sign}(e_2) = +1 \\
+    c &= \begin{bmatrix} -1 \\ 1 \end{bmatrix}
+    \end{align*}
+\end{enumerate}
+
+\section*{Chapter 27: A Mathematical Paper-Reading Guide}
+\textbf{Exercise 112: Research Paper Mathematical Extraction}
+\begin{enumerate}
+    \item This describes a \textbf{Diffusion model} running an iterative backward denoising process. The variables sampled at inference time are the video frame pixel tensors ($x_0$). The inference sampling process is a sequence of 100 iterative steps where noise is predicted and subtracted.
+    \item The random variables are the input $x$ and the latent code $z$. The model parameters are $\theta$ (for the decoder network $f_\theta$) and $\phi$ (for the encoder network $q_\phi$).
+\end{enumerate}
+
+\section*{Chapter 28: Mastering LLM Interview Questions}
+\textbf{Exercise 113: Complexity Analysis for Whiteboard Interviews}
+\begin{enumerate}
+    \item The ratio of computational complexity of Standard Attention vs. Mamba SSM:
+    \begin{equation*}
+    \text{Ratio} = \frac{T^2 \cdot d}{T \cdot d \cdot N} = \frac{T}{N} = \frac{8000}{16} = 500 \text{ times }
+    \end{equation*}
+    Attention requires 500 times more compute operations for the sequence projection than Mamba.
+    \item The active optimization is the \textbf{KV Cache}. During generation, the Key and Value matrices of past tokens are stored in VRAM to prevent re-computing them, which causes the memory footprint to grow linearly with the generated sequence length $T$ (bounded by the max context limit).
+\end{enumerate}
+
+\section*{Chapter 29: Test-Time Reasoning \& Search}
+\textbf{Exercise 97: Chain-of-Thought (CoT) Probability Trace}
+\begin{enumerate}
+    \item Given $P(r_1 \mid X) = 0.80$, $P(r_2 \mid X, r_1) = 0.70$, and $P(\text{"Yes"} \mid X, R) = 0.90$:
+    \begin{equation*}
+    P(R, \text{"Yes"} \mid X) = 0.80 \times 0.70 \times 0.90 = 0.504 \text{ (or } 50.4\% \text{)}
+    \end{equation*}
+    \item The KV cache saves the Key and Value projection matrices of generated thought tokens in GPU memory. When predicting the next token in the reasoning chain, the model only projects the new token and retrieves the past ones from the cache. This turns a quadratic $O(L^2)$ matrix calculation into a linear $O(L)$ vector-matrix computation, allowing the model to generate long reasoning chains at high speed without repeating calculations.
+\end{enumerate}
+
+\textbf{Exercise 98: Tree of Thoughts (ToT) Value-Guided Search Step}
+\begin{enumerate}
+    \item The search tree should start with prompt root $S_0$. Branching splits into $S_A$ ($V=0.80$) and $S_B$ ($V=-0.40$). Node $S_B$ is marked with a cross (pruned). Node $S_A$ expands into two leaves: $S_{A,1}$ ($V=0.95$) and $S_{A,2}$ ($V=-0.80$). Node $S_{A,2}$ is pruned with a cross, and $S_{A,1}$ is highlighted with an arrow (selected).
+    \item With beam width $W=2$, we select the two branches with the highest value scores. Comparing $V(S_1)=0.30$, $V(S_2)=0.60$, and $V(S_3)=0.75$, we keep branches $S_2$ and $S_3$, pruning branch $S_1$.
+\end{enumerate}
+
+\section*{Chapter 30: Inference Acceleration: Parallel Generation \& Sparsity}
+\textbf{Exercise 99: Speculative Decoding Acceptance Trace}
+\begin{enumerate}
+    \item For draft token $x = \text{"AI"}$ (Index 0):
+    \begin{equation*}
+    \alpha = \min\left(1, \frac{p(0)}{q(0)}\right) = \min\left(1, \frac{0.15}{0.10}\right) = 1.0
+    \end{equation*}
+    Since $U = 0.50 \le \alpha = 1.0$, the draft token is **accepted**.
+    \item If $p(x) \ge q(x)$, the ratio $p(x)/q(x) \ge 1.0$, which means $\alpha = \min(1, p(x)/q(x)) = 1.0$. The draft token will always be accepted regardless of the random roll $U$. This implies that if the target model is more confident in the draft token than the draft model itself, the draft token is guaranteed to be accepted.
+\end{enumerate}
+
+\textbf{Exercise 100: Sliding Window (Local) Attention Causal Masking}
+\begin{enumerate}
+    \item For sequence length $L=5$ and window size $W=3$, we construct the mask matrix $M \in \mathbb{R}^{5 \times 5}$ where $M_{i,j}=0$ if $0 \le i-j < 3$ and $-\infty$ otherwise:
+    \begin{equation*}
+    M = \begin{bmatrix} 
+    0 & -\infty & -\infty & -\infty & -\infty \\ 
+    0 & 0 & -\infty & -\infty & -\infty \\ 
+    0 & 0 & 0 & -\infty & -\infty \\ 
+    -\infty & 0 & 0 & 0 & -\infty \\ 
+    -\infty & -\infty & 0 & 0 & 0 
+    \end{bmatrix}
+    \end{equation*}
+    \item Although each individual layer only aggregates information from a local window of size $W$, stacking multiple layers allows receptive fields to grow. In Layer 1, token 2 attends to token 1 and 2. In Layer 2, token 3 attends to token 2, which already contains information about token 1. By stacking $L$ layers, the effective receptive field grows to $L \times W$, allowing the model to capture long-range dependencies across the sequence.
+\end{enumerate}
+

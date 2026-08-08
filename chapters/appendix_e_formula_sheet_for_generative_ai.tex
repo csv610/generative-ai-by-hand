@@ -1,0 +1,53 @@
+\chapter{Formula Sheet for Generative AI}
+
+This appendix provides a consolidated 2-page formula reference sheet of the essential mathematical equations in Generative AI.
+
+\section*{1. Linear Algebra, Attention \& Context Extension}
+\begin{itemize}
+    \item \textbf{Matrix Transpose:} $A^T_{i,j} = A_{j,i}$
+    \item \textbf{Matrix Inverse ($2 \times 2$):} $A^{-1} = \frac{1}{ad-bc} \begin{bmatrix} d & -b \\ -c & a \end{bmatrix}$
+    \item \textbf{Tiled Matrix Multiplication:} $C_{I,J} = \sum_{K} A_{I,K} B_{K,J}$
+    \item \textbf{Query, Key, Value Projections:} $Q = X W_Q, \quad K = X W_K, \quad V = X W_V$
+    \item \textbf{Scaled Dot-Product Attention:} $\text{Attention}(Q, K, V) = \text{softmax}\left( \frac{Q K^T}{\sqrt{d_k}} \right) V$
+    \item \textbf{Online Softmax Updates:} $m^{\text{new}} = \max(m^{(1)}, m^{(2)}), \; d^{\text{new}} = d^{(1)} e^{m^{(1)} - m^{\text{new}}} + d^{(2)} e^{m^{(2)} - m^{\text{new}}}$
+    \item \textbf{Rotary Position Embeddings (RoPE):} $R_{\Theta, m} x = \begin{bmatrix} \cos m\theta & -\sin m\theta \\ \sin m\theta & \cos m\theta \end{bmatrix} \begin{bmatrix} x_1 \\ x_2 \end{bmatrix}$
+    \item \textbf{RoPE Position Interpolation (PI):} $\theta'_i = \frac{t}{\alpha} \theta_i$
+    \item \textbf{RoPE Dynamic NTK Scaling:} $\theta' = \theta_0 \cdot \alpha^{\frac{d}{d-2}}$
+\end{itemize}
+
+\section*{2. Probability \& Language Modeling}
+\begin{itemize}
+    \item \textbf{Autoregressive Chain Rule Factorization:} $P(x_1, \dots, x_T) = \prod_{t=1}^T P(x_t \mid x_{<t})$
+    \item \textbf{Sequence Log-Likelihood:} $\log P(x_1, \dots, x_T) = \sum_{t=1}^T \log P(x_t \mid x_{<t})$
+    \item \textbf{Softmax Function:} $\text{softmax}(z)_i = \frac{e^{z_i}}{\sum_j e^{z_j}}$
+    \item \textbf{Cross-Entropy Loss (with one-hot target $k$):} $\mathcal{L} = -\log P(x_t = \text{correct} \mid x_{<t})$
+    \item \textbf{Perplexity (PPL):} $\text{PPL} = e^{\text{Average Cross-Entropy}} = \exp\left( -\frac{1}{T} \sum_{t=1}^T \log P(x_t \mid x_{<t}) \right)$
+    \item \textbf{Cosine Similarity:} $\text{sim}(A, B) = \frac{A \cdot B}{\|A\| \|B\|}$
+\end{itemize}
+
+\section*{3. Calculus, Optimization \& Alignment}
+\begin{itemize}
+    \item \textbf{Gradient Descent Parameter Update:} $\theta \leftarrow \theta - \eta \nabla_\theta \mathcal{L}$
+    \item \textbf{SGD with Weight Decay ($\lambda$):} $\theta \leftarrow \theta - \eta (\nabla_\theta \mathcal{L} + \lambda \theta)$
+    \item \textbf{Cosine Decay Schedule:} $\eta_t = \eta_{\text{min}} + \frac{1}{2}(\eta_{\text{max}} - \eta_{\text{min}})\left( 1 + \cos\left( \frac{t}{T_{\text{max}}}\pi \right) \right)$
+    \item \textbf{Direct Preference Optimization (DPO) Loss:} \\
+    $\mathcal{L}_{\text{DPO}} = -\mathbb{E}_{(x, y_w, y_l)} \left[ \log \sigma \left( \beta \log \frac{\pi_\theta(y_w \mid x)}{\pi_{\text{ref}}(y_w \mid x)} - \beta \log \frac{\pi_\theta(y_l \mid x)}{\pi_{\text{ref}}(y_l \mid x)} \right) \right]$
+    \item \textbf{KTO Loss (Desirable Output $y=1$):} $\mathcal{L}_{\text{KTO}} = -\ln \sigma\left( \lambda (r_\theta(x, y) - z_{\text{ref}}) \right)$
+    \item \textbf{KTO Loss (Undesirable Output $y=-1$):} $\mathcal{L}_{\text{KTO}} = -\ln \sigma\left( \lambda (z_{\text{ref}} - r_\theta(x, y)) \right)$
+\end{itemize}
+
+\section*{4. Model Compression}
+\begin{itemize}
+    \item \textbf{BitNet Ternary Quantization:} $\beta = \frac{1}{mn}\sum |W_{i,j}|, \; \tilde{W}_{i,j} = \text{clamp}(\text{round}(W_{i,j}/\beta), -1, 1)$
+    \item \textbf{Min-Max Quantization Scale:} $S = \frac{r_{\text{max}} - r_{\text{min}}}{q_{\text{max}} - q_{\text{min}}}$
+    \item \textbf{Min-Max Quantization Zero-Point:} $Z = \text{round}\left( \frac{-r_{\text{min}}}{S} \right) + q_{\text{min}}$
+\end{itemize}
+
+\section*{5. VAEs \& Diffusion Models}
+\begin{itemize}
+    \item \textbf{Evidence Lower Bound (ELBO):} $\mathcal{L}_{\text{ELBO}} = \mathbb{E}_{q_\phi(z \mid x)}[\log p_\theta(x \mid z)] - D_{\text{KL}}(q_\phi(z \mid x) \parallel p(z))$
+    \item \textbf{Reparameterization Trick:} $z = \mu(x) + \sigma(x) \odot \epsilon, \quad \text{where } \epsilon \sim \mathcal{N}(0, I)$
+    \item \textbf{Forward Noise Step (DDPM):} $x_t = \sqrt{\bar{\alpha}_t} x_0 + \sqrt{1 - \bar{\alpha}_t} \epsilon, \quad \text{where } \epsilon \sim \mathcal{N}(0, I)$
+    \item \textbf{Diffusion Loss Function:} $\mathcal{L}_{\text{diffusion}} = \mathbb{E}_{x_0, \epsilon, t} \left[ \| \epsilon - \epsilon_\theta(x_t, t) \|^2 \right]$
+\end{itemize}
+

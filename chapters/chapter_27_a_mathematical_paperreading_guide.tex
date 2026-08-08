@@ -1,0 +1,41 @@
+\chapter{A Mathematical Paper-Reading Guide}
+
+\subsection*{Prerequisite Box}
+Before reading this chapter, you should be comfortable with:
+\begin{itemize}
+    \item The general principles of LLMs, VAEs, and Diffusion models.
+    \item High-level reading skills.
+\end{itemize}
+
+\section{The Core Concept: Reading AI Papers Mathematically}
+As you transition from this workbook to reading modern generative AI research papers, you will be bombarded with complex mathematical notation. It is easy to get lost. This chapter provides a step-by-step checklist to help you dissect any new generative model paper mathematically.
+
+\subsection*{The 6-Point Dissection Checklist}
+When opening a new paper, do not read it linearly. Skip the introduction and search specifically for the following six items:
+
+\begin{enumerate}
+    \item \textbf{Identify the Random Variables:} Look at the math and find what letters represent the inputs, targets, and intermediate outputs. For example, is $x$ the input image, $y$ the label, and $z$ the compressed latent?
+    \item \textbf{Locate the Model Parameterization:} Find the equations containing the parameters $\theta$ or $\phi$. This tells you which parts of the system are actually neural networks with learnable weights.
+    \item \textbf{Find the Loss Function:} Locate the objective function (usually denoted $\mathcal{L}$). Is it Mean Squared Error, Cross-Entropy, KL Divergence, or a mixture of multiple losses?
+    \item \textbf{Locate the Inference/Sampling Process:} Look at the algorithm or section on inference. How does the model generate new data? Does it do a single forward pass, an autoregressive loop, or an iterative denoising process?
+    \item \textbf{Trace the Tensor Shapes:} Look at the description of layers. What is the batch size, sequence length, embedding size, or channel dimension?
+    \item \textbf{Identify the Base Probability Distribution:} Is the model predicting discrete token categories (Categorical), continuous coordinates (Gaussian), or something else?
+\end{enumerate}
+
+\subsection*{What This Unlocks}
+After mastering this chapter, you will be able to:
+\begin{itemize}
+    \item Read and understand complex model publications (such as the Llama, Stable Diffusion, or Whisper papers) with confidence.
+    \item Extract the core mathematical equations from any new paper in under 10 minutes.
+\end{itemize}
+
+\section{Exercise 112: Research Paper Mathematical Extraction}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item A paper describes a model that generates video frames. It starts with random noise and runs a network 100 times, subtracting noise at each step. Using the checklist, identify what is sampled at inference time.
+    \item A paper introduces a new loss term: $\mathcal{L} = \|x - f_\theta(z)\|^2 + \beta D_{\text{KL}}(q_\phi(z \mid x) \parallel \mathcal{N}(0, I))$. Identify the random variables and the parameters of the model.
+\end{enumerate}
+
+\newpage
+

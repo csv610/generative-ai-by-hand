@@ -1,0 +1,303 @@
+\chapter{Probability Foundations for Generative AI}
+
+\subsection*{Prerequisite Box}
+Before reading this chapter, you should be comfortable with:
+\begin{itemize}
+    \item Basic algebra and summation notation ($\sum$).
+    \item Fundamental matrix algebra (Chapter 2).
+\end{itemize}
+
+\section{3.1: Random Variables and Distributions}
+At its core, a generative model is a mathematical engine designed to learn and mimic a probability distribution. When we say an AI model is ``generating'' text, images, or audio, we mean it is sampling from an unknown, high-dimensional probability distribution of human-created data.
+
+A \textbf{random variable} (typically denoted by capital letters like $X$) is a variable whose possible values are numerical outcomes of a random phenomenon. The set of all possible outcomes is the \textbf{sample space} $\Omega$.
+\begin{itemize}
+    \item \textbf{Discrete Random Variables:} Take on a countable number of distinct values. For example, the next token in a sequence is a discrete random variable because it must choose from a fixed, finite vocabulary $V$.
+    \item \textbf{Continuous Random Variables:} Take on any value in an interval. For example, the brightness of a pixel in a normalized image or the noise added to a diffusion coordinate is a continuous random variable taking values in $[0.0, 1.0]$ or $\mathbb{R}$.
+\end{itemize}
+
+A probability distribution defines how probability is spread across the possible values of a random variable.
+\begin{itemize}
+    \item \textbf{Probability Mass Function (PMF):} For a discrete random variable $X$, the PMF, $P(X = x)$, gives the probability that $X$ is exactly equal to $x$. These probabilities must be non-negative and sum to $1$:
+    \begin{equation}
+    \sum_{x \in \Omega} P(X = x) = 1.0
+    \end{equation}
+    \item \textbf{Probability Density Function (PDF):} For a continuous random variable, the probability of any single exact value is zero. Instead, we define a density function $f(x)$ such that the probability of $X$ falling in an interval $[a, b]$ is the area under the curve:
+    \begin{equation}
+    P(a \leq X \leq b) = \int_{a}^{b} f(x) \, dx, \quad \text{with} \quad \int_{-\infty}^{\infty} f(x) \, dx = 1.0
+    \end{equation}
+\end{itemize}
+
+\section{3.2: Conditional Probability}
+Conditional probability is the mathematical foundation of context. If $P(A)$ is the probability that a token occurs in the abstract, the conditional probability $P(A \mid B)$ is the probability that $A$ occurs \textit{given that} we already know token $B$ has occurred. Formally:
+\begin{equation}
+P(A \mid B) = \frac{P(A \cap B)}{P(B)}
+\end{equation}
+In generative AI, conditional probability allows us to model how text sequences develop. For example, the probability of the token ``royal'' is low in general, but the conditional probability $P(\text{``royal''} \mid \text{``the king is''})$ is extremely high.
+
+\section{3.3: Joint Probability and Sequence Factorization}
+The joint probability $P(X_1 = x_1, X_2 = x_2)$ represents the probability that $X_1$ takes value $x_1$ AND $X_2$ takes value $x_2$ simultaneously. By applying the definition of conditional probability, we can factorize any joint probability:
+\begin{equation}
+P(X_1, X_2) = P(X_1) P(X_2 \mid X_1)
+\end{equation}
+For a sequence of $T$ tokens, we extend this recursively to obtain the \textbf{autoregressive sequence factorization}:
+\begin{equation}
+P(X_1, \dots, X_T) = P(X_1) P(X_2 \mid X_1) P(X_3 \mid X_1, X_2) \dots P(X_T \mid X_{<T}) = \prod_{t=1}^T P(X_t \mid X_{<t})
+\end{equation}
+This allows us to model the probability of an entire document as a sequence of next-token predictions.
+
+\section{3.4: Categorical Distribution for LLMs}
+A Categorical distribution describes a discrete random variable that can take one of $V$ possible categories (where $V$ is vocabulary size). It is parameterized by a vector of probabilities $\theta = [p_1, \dots, p_V]$ where $p_i \geq 0$ and $\sum p_i = 1.0$.
+In LLMs, the model takes a sequence, runs it through self-attention, and outputs a vector of raw scores (logits) $z \in \mathbb{R}^V$. We apply the Softmax function to turn these logits into the Categorical probability vector $\theta$:
+\begin{equation}
+p_i = \frac{e^{z_i}}{\sum_{j=1}^V e^{z_j}}
+\end{equation}
+
+\section{3.5: Gaussian Distribution for Diffusion and VAEs}
+Continuous generative models use the Gaussian (Normal) distribution, defined by its mean $\mu$ and variance $\sigma^2$:
+\begin{equation}
+f(x) = \frac{1}{\sqrt{2\pi\sigma^2}} \exp\left( -\frac{(x - \mu)^2}{2\sigma^2} \right)
+\end{equation}
+It is critical to distinguish how VAEs and Diffusion models use Gaussians:
+\begin{itemize}
+    \item \textbf{In VAEs:} The Gaussian represents a coordinate space. The encoder maps an input image $x$ to a latent coordinate $z$ by outputting the mean $\mu(x)$ and variance $\sigma^2(x)$ of the posterior distribution $q(z \mid x) = \mathcal{N}(\mu, \sigma^2 I)$. We regularize this space to match the standard Gaussian prior $p(z) = \mathcal{N}(0, I)$.
+    \item \textbf{In Diffusion Models:} The Gaussian represents noise perturbation. We corrupt an image by adding Gaussian noise $\epsilon \sim \mathcal{N}(0, I)$ according to a schedule. The model's target is not a latent code space, but rather learning to predict and subtract this noise step-by-step.
+\end{itemize}
+
+\section{3.6: Expectation and Sampling}
+The **expectation** $\mathbb{E}[X]$ of a random variable represents its long-run average value.
+*   For discrete $X$: $\mathbb{E}[X] = \sum x P(X=x)$.
+*   For continuous $X$: $\mathbb{E}[X] = \int x f(x) \, dx$.
+In VAE loss functions, we compute the expectation of the decoder reconstruction log-likelihood under the encoder distribution: $\mathbb{E}_{q(z \mid x)}[\log p(x \mid z)]$.
+
+**Sampling** is the act of drawing concrete values from a distribution. During sampling, we generate outcomes according to their probability weights.
+
+\section{3.7: Why Generative Models are Probability Models}
+Every generative model is fundamentally trying to approximate an unknown probability distribution $p_{\text{data}}(x)$ using a parameterized distribution $p_\theta(x)$. Whether we generate text token-by-token (LLMs), reconstruct images from latent spaces (VAEs), or denoise static (Diffusion), the core goal is to make the model's generated samples match the distribution of the training data.
+
+\section{3.8: Accuracy Checkpoint: Distribution, Loss, vs. Sampling}
+Beginners often confuse the components of generative systems. You must keep these three concepts separate:
+\begin{enumerate}
+    \item \textbf{The Distribution:} The mathematical structure representing the outcome space (e.g., Categorical probabilities over tokens, or Gaussian densities over pixels).
+    \item \textbf{The Training Loss (Objective):} The mathematical function used to measure prediction error and compute gradients during training (e.g., Cross-Entropy loss or Mean Squared Error denoising loss). We do not sample during loss computation; we evaluate the density at the target.
+    \item \textbf{The Sampling Procedure (Inference):} The technique used to generate new data at inference time (e.g., temperature-scaled sampling for LLMs, or iterative denoising steps for Diffusion).
+\end{enumerate}
+
+\subsection*{What This Unlocks}
+After mastering this chapter, you can now understand:
+\begin{itemize}
+    \item Why we use Softmax to normalize logits before sampling (Chapter 10).
+    \item How joint probabilities of sentences factorize into next-token sequences (Chapter 5).
+    \item The mathematical role of Gaussian noise in Diffusion forward and backward steps (Chapter 18).
+\end{itemize}
+
+\section{Exercise 79: Categorical Next-Token Sampling}
+
+\subsection*{Solved Step-by-Step Example}
+Assume a tiny language model has a vocabulary of 3 tokens: $V = [\text{``AI''}, \text{``is''}, \text{``fun''}]$. The final projection layer output logits are $z = [2.0, 1.0, -1.0]$.
+To find the Categorical distribution probabilities:
+\begin{enumerate}
+    \item Calculate exponents: $e^2 \approx 7.39$, $e^1 \approx 2.72$, $e^{-1} \approx 0.37$.
+    \item Sum exponents: $\sum e^{z_i} = 7.39 + 2.72 + 0.37 = 10.48$.
+    \item Divide each by sum to get Categorical probabilities $P(X = i)$:
+    \begin{itemize}
+        \item $P(X = 0) = 7.39 / 10.48 \approx 0.705$ (70.5\%)
+        \item $P(X = 1) = 2.72 / 10.48 \approx 0.260$ (26.0\%)
+        \item $P(X = 2) = 0.37 / 10.48 \approx 0.035$ (3.5\%)
+    \end{itemize}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item If the logits are $z = [0.0, 1.0, 2.0]$, calculate the Categorical probability vector step-by-step.
+    \item If we perform greedy sampling, which token ID is selected?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 80: Gaussian Expectations}
+
+\subsection*{Solved Step-by-Step Example}
+A continuous random variable $Z$ is distributed according to a standard Normal distribution $Z \sim \mathcal{N}(0, 1)$. We define a function $g(Z) = 3Z + 2$. Let us calculate the expectation $\mathbb{E}[g(Z)]$:
+Using the linearity of expectation:
+\begin{equation*}
+\mathbb{E}[aX + b] = a\mathbb{E}[X] + b
+\end{equation*}
+Since $Z \sim \mathcal{N}(0, 1)$, its mean (first moment) is $\mathbb{E}[Z] = 0$.
+\begin{equation}
+\mathbb{E}[3Z + 2] = 3\mathbb{E}[Z] + 2 = 3(0) + 2 = 2
+\end{equation}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item A random variable $X$ is distributed according to $\mathcal{N}(\mu, \sigma^2)$ with $\mu=5$ and $\sigma^2=4$. What is the expectation $\mathbb{E}[2X - 3]$?
+    \item Write down the integral definition of the expectation $\mathbb{E}[X^2]$ for a continuous variable with PDF $f(x)$.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 93: Probability Temperature Scaling}
+
+\subsection*{Concept}
+Logits $z$ are scaled by a temperature hyperparameter $T_{\text{temp}} > 0$ as $z / T_{\text{temp}}$ before Softmax.
+\begin{itemize}
+    \item $T_{\text{temp}} < 1.0$ (cold temperature) sharpens the distribution, exaggerating the difference between high and low logits, making the model predictable and conservative.
+    \item $T_{\text{temp}} > 1.0$ (hot temperature) flattens the distribution, bringing the probabilities closer to a uniform distribution, making the model creative and diverse.
+\end{itemize}
+
+\subsection*{Why It Matters}
+Temperature scaling is the primary mechanism for adjusting model creativity at inference time without retraining the parameters.
+
+\subsection*{Solved Step-by-Step Example}
+Given logits $z = [2.0, 0.0]$.
+\begin{enumerate}
+    \item \textbf{Cold Temperature ($T_{\text{temp}} = 0.5$):}
+    \begin{itemize}
+        \item Scale logits: $z / 0.5 = [4.0, 0.0]$.
+        \item Exponents: $e^4 \approx 54.60$, $e^0 = 1.0$. Sum $= 55.60$.
+        \item Probabilities: $P(X=0) = 54.60 / 55.60 \approx 0.982$ (98.2\%), $P(X=1) = 1.0 / 55.60 \approx 0.018$ (1.8\%).
+    \end{itemize}
+    \item \textbf{Hot Temperature ($T_{\text{temp}} = 2.0$):}
+    \begin{itemize}
+        \item Scale logits: $z / 2.0 = [1.0, 0.0]$.
+        \item Exponents: $e^1 \approx 2.718$, $e^0 = 1.0$. Sum $= 3.718$.
+        \item Probabilities: $P(X=0) = 2.718 / 3.718 \approx 0.731$ (73.1\%), $P(X=1) = 1.0 / 3.718 \approx 0.269$ (26.9\%).
+    \end{itemize}
+\end{enumerate}
+The cold temperature pushed the first token probability from 88\% (at $T_{\text{temp}}=1.0$) up to 98.2\%, making it almost certain, whereas the hot temperature pulled it down to 73.1\%, giving the second token a much higher chance (26.9\%).
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given logits $z = [3.0, 0.0]$, calculate the Softmax probability vector for cold temperature $T_{\text{temp}} = 0.5$ and hot temperature $T_{\text{temp}} = 3.0$ step-by-step.
+    \item If $T_{\text{temp}} \to 0$, what does the probability distribution converge to?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 94: Bayes' Rule and Posterior Inference}
+
+\subsection*{Concept}
+Bayes' rule calculates the posterior probability of a hidden cause $H$ given observed evidence $E$:
+\begin{equation}
+P(H \mid E) = \frac{P(E \mid H) P(H)}{P(E)}
+\end{equation}
+where $P(H)$ is the prior, $P(E \mid H)$ is the likelihood, and $P(E) = \sum_j P(E \mid H_j) P(H_j)$ is the normalizing marginal probability.
+
+\subsection*{Why It Matters}
+Variational Autoencoders (VAEs) use this framework: the encoder $q_\phi(z \mid x)$ acts as a neural approximation of the true posterior probability $p(z \mid x)$ of a latent code $z$ given an image $x$ (which is analytically intractable to compute directly).
+
+\subsection*{Solved Step-by-Step Example}
+Suppose a classifier estimates if a generated sentence is written by a human ($H_1$) or an AI ($H_2$). Let our priors be equal: $P(H_1) = 0.5$, $P(H_2) = 0.5$.
+The observed evidence is the token ``delve'' ($E$) in the sentence.
+\begin{itemize}
+    \item Likelihood of human using delve: $P(E \mid H_1) = 0.01$ (1\%).
+    \item Likelihood of AI using delve: $P(E \mid H_2) = 0.10$ (10\%).
+\end{itemize}
+Let us calculate the posterior probability that the sentence was written by AI:
+\begin{enumerate}
+    \item Compute the marginal probability $P(E)$:
+    \begin{align*}
+    P(E) &= P(E \mid H_1) P(H_1) + P(E \mid H_2) P(H_2) \\
+    &= (0.01 \times 0.5) + (0.10 \times 0.5) = 0.005 + 0.050 = 0.055
+    \end{align*}
+    \item Apply Bayes' rule for $P(H_2 \mid E)$:
+    \begin{equation}
+    P(H_2 \mid E) = \frac{P(E \mid H_2) P(H_2)}{P(E)} = \frac{0.10 \times 0.5}{0.055} = \frac{0.050}{0.055} \approx 0.909 \text{ (90.9\%)}
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Using the same likelihoods, if the prior changes to $P(H_1) = 0.90$ (we expect 90\% of inputs to be human-written) and $P(H_2) = 0.10$, compute the posterior probability $P(H_2 \mid E)$ step-by-step.
+    \item Explain how a strong prior $P(H_1) = 0.99$ limits the influence of the evidence.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 95: 1D Gaussian Density and Z-Score}
+
+\subsection*{Concept}
+The probability density value of a Normal distribution $\mathcal{N}(\mu, \sigma^2)$ at point $x$ depends on how many standard deviations $x$ is from the mean $\mu$ (known as the Z-score):
+\begin{equation}
+z = \frac{x - \mu}{\sigma}
+\end{equation}
+The PDF value is:
+\begin{equation}
+f(x) = \frac{1}{\sqrt{2\pi\sigma^2}} e^{-\frac{1}{2} z^2}
+\end{equation}
+
+\subsection*{Why It Matters}
+Computing reconstruction loss under Gaussian assumptions (e.g. Mean Squared Error) is mathematically equivalent to calculating the negative log-likelihood of continuous pixel data under a normal PDF.
+
+\subsection*{Solved Step-by-Step Example}
+Let a normal distribution have $\mu = 10$ and $\sigma = 2$. Let us evaluate the density at $x = 12$ ($z = 1.0$):
+\begin{enumerate}
+    \item Calculate the Z-score:
+    \begin{equation*}
+    z = \frac{12 - 10}{2} = \frac{2}{2} = 1.0
+    \end{equation*}
+    \item Compute the constant scale factor:
+    \begin{equation*}
+    \frac{1}{\sqrt{2\pi\sigma^2}} = \frac{1}{\sqrt{2\pi \cdot 4}} = \frac{1}{\sqrt{8\pi}} \approx \frac{1}{5.013} \approx 0.199
+    \end{equation*}
+    \item Compute the exponent term:
+    \begin{equation*}
+    e^{-\frac{1}{2}(1.0)^2} = e^{-0.5} \approx 0.606
+    \end{equation*}
+    \item Compute $f(12)$:
+    \begin{equation}
+    f(12) \approx 0.199 \times 0.606 \approx 0.121
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given $\mu=4$, $\sigma=1$, evaluate the density at $x=4$ (the mean, $z=0$) step-by-step.
+    \item Explain why the Gaussian density $f(x)$ is highest when the Z-score is zero.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 95A: Kullback-Leibler (KL) Divergence}
+
+\subsection*{Concept}
+Kullback-Leibler (KL) Divergence measures the statistical distance between a target probability distribution $P$ and a model distribution $Q$ over a discrete vocabulary space $V$:
+\begin{equation}
+D_{\text{KL}}(P \parallel Q) = \sum_{i=1}^V P(i) \ln\left( \frac{P(i)}{Q(i)} \right)
+\end{equation}
+
+\subsection*{Why It Matters}
+KL Divergence is the foundational loss term used to prevent a model from drifting too far from its initial pre-trained behavior during alignment steps like RLHF, penalizing distribution shift.
+
+\subsection*{Solved Step-by-Step Example}
+Given target distribution $P = [0.8, 0.2]$ and model distribution $Q = [0.5, 0.5]$:
+\begin{enumerate}
+    \item **Calculate ratios $\frac{P(i)}{Q(i)}$:**
+    \begin{itemize}
+        \item For index 0: $\frac{0.8}{0.5} = 1.6$
+        \item For index 1: $\frac{0.2}{0.5} = 0.4$
+    \end{itemize}
+    \item **Compute natural logarithms ($\ln$):**
+    \begin{itemize}
+        \item $\ln(1.6) \approx 0.4700$
+        \item $\ln(0.4) \approx -0.9163$
+    \end{itemize}
+    \item **Calculate weighted terms $P(i) \ln(P(i)/Q(i))$:**
+    \begin{itemize}
+        \item Term 0: $0.8 \times 0.4700 = 0.3760$
+        \item Term 1: $0.2 \times (-0.9163) = -0.1833$
+    \end{itemize}
+    \item **Sum the terms:**
+    \begin{equation}
+    D_{\text{KL}}(P \parallel Q) \approx 0.3760 - 0.1833 = 0.1927 \text{ nats}
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given target distribution $P = [0.6, 0.4]$ and model distribution $Q = [0.3, 0.7]$, calculate $D_{\text{KL}}(P \parallel Q)$ step-by-step. Let $\ln(2) \approx 0.693$, $\ln(7) \approx 1.946$, and $\ln(3) \approx 1.099$.
+    \item Prove that if $P = Q$, then $D_{\text{KL}}(P \parallel Q) = 0$. Is KL divergence symmetric?
+\end{enumerate}
+
+\newpage
+

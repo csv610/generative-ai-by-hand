@@ -1,0 +1,314 @@
+\chapter{Building a GPT from Scratch (nanoGPT Style)}
+
+This chapter implements an LLM architecture by hand, tracing the exact modules (\texttt{CausalSelfAttention}, \texttt{MLP}, \texttt{Block}, and \texttt{GPT}) defined in Andrej Karpathy's educational gold-standard library, \texttt{nanoGPT}.
+
+\section{The Python Code: Walkthrough for Beginners}
+
+Before tracing the mathematics and parameters, let us read the complete PyTorch implementation of the nanoGPT components. This code defines a generative model that takes token sequences and predicts the next token.
+
+\begin{lstlisting}
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class GPTConfig:
+    def __init__(self, vocab_size=50257, block_size=1024, n_layer=12, n_head=12, n_embd=768):
+        self.vocab_size = vocab_size    # Number of tokens in vocabulary
+        self.block_size = block_size    # Maximum context sequence length
+        self.n_layer = n_layer          # Number of Transformer Blocks
+        self.n_head = n_head            # Number of attention heads
+        self.n_embd = n_embd            # Embedding dimension channel size
+
+class CausalSelfAttention(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        assert config.n_embd % config.n_head == 0
+        # Combined query-key-value linear projection layer
+        self.c_attn = nn.Linear(config.n_embd, 3 * config.n_embd, bias=False)
+        # Output projection layer
+        self.c_proj = nn.Linear(config.n_embd, config.n_embd, bias=False)
+        # Hyperparameters
+        self.n_head = config.n_head
+        self.n_embd = config.n_embd
+        # Causal mask registration (ensures it is saved but not trained)
+        self.register_buffer("bias", torch.tril(torch.ones(config.block_size, config.block_size))
+                                    .view(1, 1, config.block_size, config.block_size))
+
+    def forward(self, x):
+        B, T, C = x.size() # Batch size, Sequence length, Channel size (n_embd)
+        
+        # 1. Project to Q, K, V and split along the channel dimension
+        q, k, v = self.c_attn(x).split(self.n_embd, dim=2)
+        
+        # 2. Reshape into heads: (B, T, n_head, head_dim) and transpose to (B, n_head, T, head_dim)
+        head_dim = C // self.n_head
+        q = q.view(B, T, self.n_head, head_dim).transpose(1, 2)
+        k = k.view(B, T, self.n_head, head_dim).transpose(1, 2)
+        v = v.view(B, T, self.n_head, head_dim).transpose(1, 2)
+        
+        # 3. Compute dot product similarity, scaled by 1/sqrt(head_dim)
+        att = (q @ k.transpose(-2, -1)) * (1.0 / (head_dim ** 0.5))
+        
+        # 4. Mask out future tokens by writing -infinity for upper-triangular elements
+        att = att.masked_fill(self.bias[:, :, :T, :T] == 0, float('-inf'))
+        
+        # 5. Apply Softmax to obtain weights, then pool values
+        att = F.softmax(att, dim=-1)
+        y = att @ v # (B, n_head, T, head_dim)
+        
+        # 6. Concatenate head outputs: reshape back to (B, T, C)
+        y = y.transpose(1, 2).contiguous().view(B, T, C)
+        
+        # 7. Apply output projection
+        return self.c_proj(y)
+
+class MLP(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.c_fc = nn.Linear(config.n_embd, 4 * config.n_embd, bias=False)
+        self.gelu = nn.GELU()
+        self.c_proj = nn.Linear(4 * config.n_embd, config.n_embd, bias=False)
+
+    def forward(self, x):
+        return self.c_proj(self.gelu(self.c_fc(x)))
+
+class Block(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.ln_1 = nn.LayerNorm(config.n_embd)
+        self.attn = CausalSelfAttention(config)
+        self.ln_2 = nn.LayerNorm(config.n_embd)
+        self.mlp = MLP(config)
+
+    def forward(self, x):
+        # Pre-LayerNorm residual connections
+        x = x + self.attn(self.ln_1(x))
+        x = x + self.mlp(self.ln_2(x))
+        return x
+
+class GPT(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.transformer = nn.ModuleDict(dict(
+            wte = nn.Embedding(config.vocab_size, config.n_embd),
+            wpe = nn.Embedding(config.block_size, config.n_embd),
+            h = nn.ModuleList([Block(config) for _ in range(config.n_layer)]),
+            ln_f = nn.LayerNorm(config.n_embd),
+        ))
+        self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)
+        # Weight sharing: tie token embedding weights and output head weights
+        self.transformer.wte.weight = self.lm_head.weight
+
+    def forward(self, idx):
+        device = idx.device
+        b, t = idx.size()
+        pos = torch.arange(0, t, dtype=torch.long, device=device)
+        
+        # Sum token embeddings and positional embeddings
+        x = self.transformer.wte(idx) + self.transformer.wpe(pos)
+        
+        # Route through sequential transformer layers (blocks)
+        for block in self.transformer.h:
+            x = block(x)
+            
+        # Apply final LayerNorm and LM Head projection to logits
+        x = self.transformer.ln_f(x)
+        logits = self.lm_head(x)
+        return logits
+\end{lstlisting}
+
+\subsection*{Line-by-Line Breakdown for Beginners}
+
+To understand how this code implements a full Generative LLM, let's break down each class and method:
+
+\begin{enumerate}
+    \item \textbf{Configuration (`GPTConfig`):}
+    This is a simple container class. It encapsulates the model scale hyperparameters. For standard GPT-2 Small, the embedding dimension is set to $768$ channels, sequence context is $1024$ tokens, and there are $12$ heads across $12$ stacked blocks.
+    
+    \item \textbf{The Causal Self-Attention Layer (`CausalSelfAttention`):}
+    *   \texttt{self.c\_attn} \textbf{packed projection:} Instead of allocating three separate linear layers for Query, Key, and Value ($Q, K, V$), nanoGPT packs them into a single linear layer of width $3 \times d_{\text{embed}}$. This is a critical speed optimization: computing one large matrix multiplication runs much faster on GPUs than executing three smaller ones in sequence. In the forward pass, we slice the resulting output tensor along the channel dimension using \texttt{.split(self.n\_embd, dim=2)} to extract $q$, $k$, and $v$.
+    *   \textbf{Head splitting and Transposition:} The lines like \texttt{q.view(B, T, self.n\_head, head\_dim).transpose(1, 2)} convert the sequence representation. We split the feature dimension $C$ into $n_{\text{head}}$ channels of size $head\_dim$. Transposing dimensions $1$ and $2$ makes the shape $(B, n_{\text{head}}, T, head\_dim)$. This puts the head dimension *before* the time dimension, allowing PyTorch to treat different heads as independent batch channels, executing attention calculations across all heads in parallel.
+    *   \textbf{Causal Masking:} The matrix \texttt{self.bias} is a lower-triangular matrix of ones. During attention computation, \texttt{att.masked\_fill(self.bias == 0, float('-inf'))} writes $-\infty$ for all elements where the bias is zero (representing future tokens). When Softmax is applied to these logits, $e^{-\infty}$ evaluates to exactly $0$, guaranteeing that no attention weights are assigned to future tokens.
+    *   \textbf{Concatenation:} After pooling values via \texttt{att @ v}, the tensor has shape $(B, n_{\text{head}}, T, head\_dim)$. We transpose it back to $(B, T, n_{\text{head}}, head\_dim)$ and call \texttt{.view(B, T, C)} to concatenate the heads side-by-side back into the original feature size $C$. We call \texttt{.contiguous()} before \texttt{.view()} because transposing changes the internal memory layout, and \texttt{view} requires elements to be contiguous in memory.
+    
+    \item \textbf{The Feed-Forward Layer (`MLP`):}
+    The MLP layer processes each token representation independently. It projects features from size $d_{\text{embed}}$ up to $4 \times d_{\text{embed}}$ using \texttt{c\_fc}, applies the smooth \texttt{GELU} activation to allow non-linear mapping, and projects it back to $d_{\text{embed}}$ using \texttt{c\_proj}. This expansion gives the model capacity to learn complex feature interactions.
+    
+    \item \textbf{The Block (`Block`):}
+    Each block represents one complete layer in our model. It applies LayerNorm *before* routing inputs to the attention or MLP blocks (known as Pre-LayerNorm). The inputs are then added back using residual skip connections (\texttt{x = x + self.attn(...)}). This creates a direct "gradient highway" through the entire stack, enabling stable backpropagation in deep networks.
+    
+    \item \textbf{The GPT Wrapper (`GPT`):}
+    *   \texttt{wte} \textbf{and} \texttt{wpe} \textbf{Embeddings:} \texttt{wte} converts discrete token IDs into dense semantic vectors. \texttt{wpe} maps the absolute position index ($0$ to $t-1$) of each token to a position vector. Adding them (\texttt{wte(idx) + wpe(pos)}) creates token representations that encode both meaning and position.
+    *   \textbf{Weight Tying:} The line \texttt{self.transformer.wte.weight = self.lm\_head.weight} shares the weights of the input embedding layer with the final classification head. This is standard practice in LLMs: it reduces total parameter memory footprint by up to $30\%$ and improves model generalization by forcing the semantic lookup weights to match the prediction classifier weights.
+\end{enumerate}
+
+\section{Exercise 72: Parameter Counting in nanoGPT}
+
+\subsection*{Concept}
+Understanding how model scale relates to memory consumption starts with counting parameter weights and biases in each class:
+\begin{itemize}
+    \item \textbf{Token \& Position Embeddings:} 
+    \begin{equation}
+    N_{\text{embed}} = (V \times d) + (C_{\text{context}} \times d)
+    \end{equation}
+    where $V$ is vocabulary size, $C_{\text{context}}$ is maximum sequence context length, and $d$ is embedding dimensionality.
+    
+    \item \textbf{CausalSelfAttention Layer:}
+    The query, key, and value projections are packed into a single linear projection matrix \texttt{c\_attn} of size $d \times 3d$. The output projection \texttt{c\_proj} is of size $d \times d$.
+    \begin{equation}
+    N_{\text{attn\_weights}} = (d \times 3d) + (d \times d) = 4d^2
+    \end{equation}
+    If biases are active, we add $3d + d = 4d$ parameters.
+    
+    \item \textbf{MLP (Feed-Forward) Layer:}
+    The first linear layer \texttt{c\_fc} scales features up by 4 times ($d \times 4d$). The second layer \texttt{c\_proj} projects features back ($4d \times d$).
+    \begin{equation}
+    N_{\text{mlp\_weights}} = (d \times 4d) + (4d \times d) = 8d^2
+    \end{equation}
+    If biases are active, we add $4d + d = 5d$ parameters.
+    
+    \item \textbf{LayerNorm (2 per Block + 1 final):}
+    Each LayerNorm has learned parameters for scale ($\gamma$) and shift ($\beta$), totaling $2d$ parameters per LayerNorm.
+\end{itemize}
+
+\subsection*{Why It Matters}
+Trillion-parameter scale projections dictate the design of distributed training setups. Hand-counting parameter distributions shows that the majority of parameters reside in the MLP layers rather than the attention layers.
+
+\subsection*{Solved Step-by-Step Example}
+Given a mini-GPT model:
+\begin{itemize}
+    \item Vocab size $V = 1000$, context size $C_{\text{context}} = 256$, embedding dimension $d = 128$.
+    \item Number of Transformer Blocks $n_{\text{layer}} = 2$.
+    \item Biases are deactivated (\texttt{bias = False}) across all linear projections.
+\end{itemize}
+Calculate the total parameter count:
+\begin{enumerate}
+    \item **Calculate Embedding Parameters:**
+    \begin{equation*}
+    N_{\text{embed}} = (1000 \times 128) + (256 \times 128) = 128,000 + 32,768 = 160,768
+    \end{equation*}
+    
+    \item **Calculate Per-Block Parameters:**
+    \begin{itemize}
+        \item Attention layer (\texttt{c\_attn} + \texttt{c\_proj}):
+        \begin{equation*}
+        W_{\text{attn}} = (128 \times 3 \cdot 128) + (128 \times 128) = 49,152 + 16,384 = 65,536
+        \end{equation*}
+        \item MLP layer (\texttt{c\_fc} + \texttt{c\_proj}):
+        \begin{equation*}
+        W_{\text{mlp}} = (128 \times 4 \cdot 128) + (4 \cdot 128 \times 128) = 65,536 + 65,536 = 131,072
+        \end{equation*}
+        \item LayerNorm layers (\texttt{ln\_1} + \texttt{ln\_2}):
+        Each layer has $\gamma$ and $\beta$, so $2 \cdot 128$ parameters.
+        \begin{equation*}
+        W_{\text{ln}} = 2 \times (2 \times 128) = 512
+        \end{equation*}
+        \item Total for one block = $65,536 + 131,072 + 512 = 197,120$.
+    \end{itemize}
+    
+    \item **Scale by Number of Blocks ($n_{\text{layer}} = 2$):**
+    \begin{equation*}
+    N_{\text{blocks}} = 2 \times 197,120 = 394,240
+    \end{equation*}
+    \item **Calculate Final Layers (Final LayerNorm + LM Head):**
+    \begin{itemize}
+        \item Final LayerNorm (\texttt{ln\_f}): $2 \times 128 = 256$ parameters.
+        \item LM Head: The linear projection weight of shape $128 \times 1000$ (without weight sharing/tying):
+        \begin{equation*}
+        W_{\text{lm\_head}} = 128 \times 1000 = 128,000
+        \end{equation*}
+    \end{itemize}
+    
+    \item **Sum all sections:**
+    \begin{equation}
+    N_{\text{total}} = 160,768 + 394,240 + 256 + 128,000 = 683,264
+    \end{equation}
+\end{enumerate}
+The model has exactly $683,264$ parameters.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate the total parameters if $V=50257$, $C_{\text{context}}=1024$, $d=768$, and $n_{\text{layer}}=12$ (standard GPT-2 Small configuration), assuming weights of the LM Head are \textbf{tied} (shared) with the token embedding (\texttt{wte}) matrix.
+    \item Recalculate the parameters of the mini-GPT from the solved example if biases are activated (\texttt{bias = True}).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 73: nanoGPT Causal Self-Attention Trace}
+
+\subsection*{Concept}
+In nanoGPT's \texttt{CausalSelfAttention} layer, query, key, and value tensors are projected simultaneously, split into multiple attention heads, and scaled:
+\begin{equation}
+\text{attn} = \text{Softmax}\left( \text{masked\_fill}\left( \frac{Q K^T}{\sqrt{d_{head}}}, \text{mask} = 0, -\infty \right) \right) V
+\end{equation}
+The outputs from all heads are then concatenated and passed through a projection matrix \texttt{c\_proj} to restore the original channel dimension.
+
+\subsection*{Why It Matters}
+Tracing this block by hand shows how multi-head dimensions are manipulated using transposition and concatenation, which is critical for understanding standard GPU tensor operations.
+
+\subsection*{Solved Step-by-Step Example}
+We trace 1 attention head ($n_{\text{head}} = 1$, dimension $d = 2$, head dimension $d_{head} = 2$).
+Input sequence length $T = 2$.
+Normalized inputs $X_{\text{norm}}$:
+\begin{equation*}
+X_{\text{norm}} = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 2.0 \end{bmatrix}
+\end{equation*}
+The combined query-key-value projection weight \texttt{c\_attn} (shape $2 \times 6$, split into $Q, K, V$ weights of shape $2 \times 2$):
+\begin{equation*}
+W_{Q} = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 1.0 \end{bmatrix}, \quad W_{K} = \begin{bmatrix} 0.0 & 1.0 \\ 1.0 & 0.0 \end{bmatrix}, \quad W_{V} = \begin{bmatrix} 2.0 & 0.0 \\ 0.0 & 2.0 \end{bmatrix}
+\end{equation*}
+The output projection weight \texttt{c\_proj} (shape $2 \times 2$):
+\begin{equation*}
+W_{\text{proj}} = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 1.0 \end{bmatrix}
+\end{equation*}
+Trace the attention steps:
+\begin{enumerate}
+    \item **Compute $Q, K, V$ representations:**
+    \begin{itemize}
+        \item $Q = X_{\text{norm}} W_Q = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 2.0 \end{bmatrix} \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 1.0 \end{bmatrix} = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 2.0 \end{bmatrix}$ (Note: query for Row 1 is $x_1 W_Q = [0.0, 2.0]$)
+        \item $K = X_{\text{norm}} W_K = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 2.0 \end{bmatrix} \begin{bmatrix} 0.0 & 1.0 \\ 1.0 & 0.0 \end{bmatrix} = \begin{bmatrix} 0.0 & 1.0 \\ 2.0 & 0.0 \end{bmatrix}$
+        \item $V = X_{\text{norm}} W_V = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 2.0 \end{bmatrix} \begin{bmatrix} 2.0 & 0.0 \\ 0.0 & 2.0 \end{bmatrix} = \begin{bmatrix} 2.0 & 0.0 \\ 0.0 & 4.0 \end{bmatrix}$
+    \end{itemize}
+    
+    \item **Calculate attention logits $Q K^T$:**
+    \begin{equation*}
+    Q K^T = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 2.0 \end{bmatrix} \begin{bmatrix} 0.0 & 2.0 \\ 1.0 & 0.0 \end{bmatrix} = \begin{bmatrix} 0.0 & 2.0 \\ 2.0 & 0.0 \end{bmatrix}
+    \end{equation*}
+    
+    \item **Scale by $1 / \sqrt{d_{head}} = 1 / \sqrt{2} \approx 0.7071$:**
+    \begin{equation*}
+    S_{\text{scaled}} \approx \begin{bmatrix} 0.0 & 1.4142 \\ 1.4142 & 0.0 \end{bmatrix}
+    \end{equation*}
+    
+    \item **Apply Causal Masking:**
+    The mask values for positions $j > i$ are set to $-\infty$:
+    \begin{equation*}
+    S_{\text{masked}} \approx \begin{bmatrix} 0.0 & -\infty \\ 1.4142 & 0.0 \end{bmatrix}
+    \end{equation*}
+    \item **Apply Row Softmax:**
+    \begin{itemize}
+        \item Row 0: $[e^0, e^{-\infty}] = [1.0, 0.0]$. Sum = $1.0 \implies A_0 = [1.0, 0.0]$.
+        \item Row 1: $[e^{1.4142}, e^0] \approx [4.1132, 1.0]$. Sum = $5.1132 \implies A_1 \approx [0.8044, 0.1956]$.
+    \end{itemize}
+    \begin{equation*}
+    A \approx \begin{bmatrix} 1.0 & 0.0 \\ 0.8044 & 0.1956 \end{bmatrix}
+    \end{equation*}
+    
+    \item **Aggregate values to find the head output $Y_{\text{head}} = A V$:**
+    \begin{equation*}
+    Y_{\text{head}} = \begin{bmatrix} 1.0 & 0.0 \\ 0.8044 & 0.1956 \end{bmatrix} \begin{bmatrix} 2.0 & 0.0 \\ 0.0 & 4.0 \end{bmatrix} = \begin{bmatrix} 2.0 & 0.0 \\ 1.6088 & 0.7824 \end{bmatrix}
+    \end{equation*}
+    
+    \item **Pass through output projection $W_{\text{proj}}$:**
+    Since $W_{\text{proj}} = I$, the output is:
+    \begin{equation}
+    Y_{\text{proj}} \approx \begin{bmatrix} 2.0 & 0.0 \\ 1.6088 & 0.7824 \end{bmatrix}
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Trace the output of the attention block if $X_{\text{norm}} = \begin{bmatrix} 1.0 & 1.0 \\ 1.0 & -1.0 \end{bmatrix}$ under the same weights.
+    \item Explain the tensor transposition command \texttt{transpose(1, 2)} used in nanoGPT. Why is it necessary before executing batch matrix multiplication?
+\end{enumerate}
+

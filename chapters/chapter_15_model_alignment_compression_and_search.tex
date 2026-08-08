@@ -1,0 +1,287 @@
+\chapter{Model Alignment, Compression \& Search}
+
+This chapter details the techniques that compress models for edge devices and rank retrieval outputs.
+
+\section{Exercise 45: Speculative Decoding Rejection Sampling}
+
+\subsection*{Concept}
+In speculative decoding, a fast draft model proposes token $t$, which is validated by a target model. The draft token is accepted if $p(t) \leq q(t)$ (where $p$ is the draft probability and $q$ is the target probability). If $p(t) > q(t)$, the token is accepted with a fractional probability of:
+\begin{equation}
+P_{\text{accept}} = \frac{q(t)}{p(t)}
+\end{equation}
+
+\subsection*{Why It Matters}
+Speculative decoding reduces sampling latency by generating several tokens in parallel per forward pass of the larger model.
+
+\textbf{Production Context:} Autoregressive text generation is memory-bandwidth bound: reading model weights from GPU High-Bandwidth Memory (HBM) to SRAM takes up to 99\% of the inference time. Running a small "draft" model (e.g. Llama-3-8B) is extremely fast. We let it predict 5 tokens. We then verify all 5 candidate tokens concurrently in a single forward pass of the massive target model (e.g. Llama-3-70B). The rejection sampling math guarantees that the final token distribution is \textbf{mathematically identical} to sampling directly from the large target model, yielding a 2x-3x speedup in real-world API generation runtimes.
+
+\subsection*{Solved Step-by-Step Example}
+\begin{itemize}
+    \item Draft model probability: $p(t) = 0.6$
+    \item Target model probability: $q(t) = 0.4$
+\end{itemize}
+Compare values:
+\begin{enumerate}
+    \item Since $p(t) = 0.6 > q(t) = 0.4$, we use the fractional acceptance rule:
+    \begin{equation}
+    P_{\text{accept}} = \frac{q(t)}{p(t)} = \frac{0.4}{0.6} = \frac{2}{3} \approx 0.667
+    \end{equation}
+\end{enumerate}
+The target model accepts the proposed token with a $66.7\%$ probability.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Determine the acceptance probability if $p(t) = 0.2$ and $q(t) = 0.5$.
+    \item Explain the fallback step if the target model rejects the draft token.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 46: Min-Max INT8 Quantization}
+
+\subsection*{Concept}
+Quantization scales high-precision float32 values to signed 8-bit integers (range $[-128, 127]$):
+\begin{equation}
+S = \frac{r_{\text{max}} - r_{\text{min}}}{q_{\text{max}} - q_{\text{min}}}, \quad Z = \text{round}\left( \frac{-r_{\text{min}}}{S} \right) + q_{\text{min}}
+\end{equation}
+\begin{equation}
+q = \text{round}\left( \frac{r}{S} \right) + Z, \quad \tilde{r} = (q - Z) \cdot S
+\end{equation}
+
+\subsection*{Why It Matters}
+Quantization reduces LLM memory requirements by 75%, allowing massive models to run on local edge devices and consumer GPUs.
+
+\subsection*{Solved Step-by-Step Example}
+Float range: $[-1.2, 2.5]$, Quantization range: $[-128, 127]$. Input float $r = 0.5$.
+\begin{enumerate}
+    \item Calculate scale $S$:
+    \begin{equation*}
+    S = \frac{2.5 - (-1.2)}{127 - (-128)} = \frac{3.7}{255} \approx 0.01451
+    \end{equation*}
+    \item Calculate zero-point $Z$:
+    \begin{equation*}
+    Z = \text{round}\left( \frac{-(-1.2)}{0.01451} \right) - 128 = \text{round}(82.7) - 128 = 83 - 128 = -45
+    \end{equation*}
+    \item Quantize $r = 0.5$:
+    \begin{equation*}
+    q = \text{round}\left( \frac{0.5}{0.01451} \right) - 45 = \text{round}(34.46) - 45 = 34 - 45 = -11
+    \end{equation*}
+    \item Dequantize $q = -11$:
+    \begin{equation}
+    \tilde{r} = (-11 - (-45)) \cdot 0.01451 = 34 \cdot 0.01451 = 0.4933
+    \end{equation}
+\end{enumerate}
+The dequantized float is $0.4933$, resulting in a quantization error of $0.0067$.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Quantize the boundary value $r = 2.5$.
+    \item Quantize $r = 0.0$ and calculate its dequantized value.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 46A: BitNet 1.58-bit Ternary Quantization}
+
+\subsection*{Concept}
+Ternary quantization (used in BitNet b1.58) restricts weight values to the ternary set $\{-1, 0, 1\}$. To quantize weight matrix $W \in \mathbb{R}^{m \times n}$:
+\begin{enumerate}
+    \item Compute the average absolute value scale factor $\beta$:
+    \begin{equation}
+    \beta = \frac{1}{mn} \sum_{i,j} |W_{i,j}|
+    \end{equation}
+    \item Quantize the weights by scaling, rounding, and clamping:
+    \begin{equation}
+    \tilde{W}_{i,j} = \text{clamp}\left( \text{round}\left( \frac{W_{i,j}}{\beta} \right), -1, 1 \right)
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Why It Matters}
+BitNet 1.58-bit representation replaces expensive floating-point multiplications (FLOPs) with simple integer additions, dramatically reducing memory bandwidth and GPU power consumption during LLM inference.
+
+\subsection*{Solved Step-by-Step Example}
+Quantize weight matrix $W = \begin{bmatrix} 0.8 & -0.2 \\ 1.2 & -0.9 \end{bmatrix}$:
+\begin{enumerate}
+    \item **Calculate scale $\beta$:**
+    \begin{equation*}
+    \beta = \frac{|0.8| + |-0.2| + |1.2| + |-0.9|}{4} = \frac{0.8 + 0.2 + 1.2 + 0.9}{4} = \frac{3.1}{4} = 0.775
+    \end{equation*}
+    \item **Quantize elements:**
+    \begin{itemize}
+        \item $W_{0,0} = 0.8 \implies \text{round}(0.8/0.775) \approx \text{round}(1.032) = 1 \implies \tilde{W}_{0,0} = 1$
+        \item $W_{0,1} = -0.2 \implies \text{round}(-0.2/0.775) \approx \text{round}(-0.258) = 0 \implies \tilde{W}_{0,1} = 0$
+        \item $W_{1,0} = 1.2 \implies \text{round}(1.2/0.775) \approx \text{round}(1.548) = 2 \implies \text{clamp}(2, -1, 1) = 1 \implies \tilde{W}_{1,0} = 1$
+        \item $W_{1,1} = -0.9 \implies \text{round}(-0.9/0.775) \approx \text{round}(-1.161) = -1 \implies \tilde{W}_{1,1} = -1$
+    \end{itemize}
+    The quantized ternary weight matrix is:
+    \begin{equation}
+    \tilde{W} = \begin{bmatrix} 1 & 0 \\ 1 & -1 \end{bmatrix}
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Quantize the weight vector $W = [0.1, -0.7, 1.5, -0.3]$ to 1.58-bit ternary representation step-by-step.
+    \item How does a ternary matrix update operations in custom hardware like ASICs? Contrast with standard float16 weights.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 47: Knowledge \& Self-Distillation}
+
+\subsection*{Concept}
+Distillation trains a student model using targets generated by a teacher model. In \textit{self-distillation}, the model acts as its own teacher (using its deeper layers or predictions from an earlier epoch as soft targets). The training objective combines a hard-target cross-entropy loss and a soft-target Kullback-Leibler (KL) divergence loss:
+\begin{equation}
+L_{\text{total}} = (1 - \alpha) L_{\text{CE}}(P_{\text{student}}, y) + \alpha T^2 D_{\text{KL}}\left( P^T_{\text{teacher}} \parallel P^T_{\text{student}} \right)
+\end{equation}
+where $\alpha$ is the weighting coefficient, $T$ is the temperature scaling factor, $y$ is the hard-target one-hot vector, and $P^T$ is the temperature-scaled probability distribution:
+\begin{equation}
+P^T_i = \frac{e^{z_i / T}}{\sum_j e^{z_j / T}}
+\end{equation}
+
+\subsection*{Why It Matters}
+Distillation compresses models for deployment on low-resource hardware. Self-distillation serves as a strong regularizer, smoothing target boundaries and preventing models from over-fitting to hard, binary labels.
+
+\subsection*{Solved Step-Step Example}
+Given:
+\begin{itemize}
+    \item Vocabulary size $V = 3$, target hard label index 0: $y = [1.0, 0.0, 0.0]$
+    \item Teacher logits: $z_{\text{teacher}} = [3.0, 1.5, 0.5]$
+    \item Student logits: $z_{\text{student}} = [2.0, 1.0, 0.0]$
+    \item Hyperparameters: $\alpha = 0.5$, Temperature $T = 2.0$
+\end{itemize}
+Calculate the combined loss:
+\begin{enumerate}
+    \item \textbf{Compute Student Hard Loss ($T=1$):}
+    \begin{itemize}
+        \item Exponentials of student logits: $[e^{2.0}, e^{1.0}, e^{0.0}] \approx [7.3891, 2.7183, 1.0000]$. Sum = $11.1074$.
+        \item Probabilities: $P_{\text{student}} \approx [0.6652, 0.2447, 0.0900]$.
+        \item Cross-Entropy: $L_{\text{CE}} = -\ln(0.6652) \approx 0.4077$.
+    \end{itemize}
+    \item \textbf{Compute Scaled Student Soft Probabilities ($T=2$):}
+    \begin{itemize}
+        \item Scaled logits: $z_{\text{student}}/2.0 = [1.0, 0.5, 0.0]$.
+        \item Exponentials: $[e^{1.0}, e^{0.5}, e^{0.0}] \approx [2.7183, 1.6487, 1.0000]$. Sum = $5.3670$.
+        \item Probabilities: $P^T_{\text{student}} \approx [0.5065, 0.3072, 0.1863]$.
+    \end{itemize}
+    \item \textbf{Compute Scaled Teacher Soft Probabilities ($T=2$):}
+    \begin{itemize}
+        \item Scaled logits: $z_{\text{teacher}}/2.0 = [1.5, 0.75, 0.25]$.
+        \item Exponentials: $[e^{1.5}, e^{0.75}, e^{0.25}] \approx [4.4817, 2.1170, 1.2840]$. Sum = $7.8827$.
+        \item Probabilities: $P^T_{\text{teacher}} \approx [0.5686, 0.2686, 0.1629]$.
+    \end{itemize}
+    \item \textbf{Compute KL Divergence $D_{\text{KL}}(P^T_{\text{teacher}} \parallel P^T_{\text{student}})$:}
+    \begin{equation*}
+    D_{\text{KL}} = \sum_i P^T_{\text{teacher},i} \ln\left( \frac{P^T_{\text{teacher},i}}{P^T_{\text{student},i}} \right)
+    \end{equation*}
+    \begin{itemize}
+        \item Index 0: $0.5686 \times \ln(0.5686 / 0.5065) \approx 0.5686 \times 0.1156 \approx 0.0657$
+        \item Index 1: $0.2686 \times \ln(0.2686 / 0.3072) \approx 0.2686 \times (-0.1343) \approx -0.0361$
+        \item Index 2: $0.1629 \times \ln(0.1629 / 0.1863) \approx 0.1629 \times (-0.1342) \approx -0.0219$
+        \item Sum: $D_{\text{KL}} \approx 0.0657 - 0.0361 - 0.0219 = 0.0077$.
+    \end{itemize}
+    \item \textbf{Calculate final total loss:}
+    \begin{equation}
+    L_{\text{total}} = (1 - 0.5) \cdot L_{\text{CE}} + 0.5 \cdot 2.0^2 \cdot D_{\text{KL}} \approx 0.5(0.4077) + 2.0(0.0077) = 0.2039 + 0.0154 = 0.2193
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the final loss if the weighting parameter is set to $\alpha = 0.0$ (no distillation).
+    \item Show why multiplying the KL divergence by $T^2$ is necessary when computing gradients. (Hint: consider the magnitude of soft logits scaled by $1/T$).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 47A: Retrieval-Augmented Generation (RAG) and Cosine Similarity Retrieval}
+
+\subsection*{Concept}
+Large Language Models have static knowledge bases frozen during training and suffer from factual hallucinations. **Retrieval-Augmented Generation (RAG)** resolves this by querying an external vector database for verified, relevant documents, appending them directly to the prompt context, and letting the model generate its answer conditioned on this retrieved data.
+
+The vector database stores document chunks as embedding vectors. When a user submits a query, its embedding vector $q$ is compared against all document vectors $d_i$ using **Cosine Similarity**:
+\begin{equation}
+\text{Sim}(q, d_i) = \frac{q \cdot d_i}{\|q\|_2 \|d_i\|_2}
+\end{equation}
+The chunk with the highest similarity is retrieved to augment the prompt.
+
+\subsection*{Why It Matters}
+Tracing RAG calculations shows how embedding math and prompt templates coordinate to give LLMs dynamic, private, or real-time context without requiring expensive weight updates.
+
+\subsection*{Solved Step-by-Step Example}
+A user submits the query: \textit{"What is the capital of France?"} represented by query vector $q = [0.8, 0.6]$.
+Our database contains two document chunks:
+\begin{itemize}
+    \item **Doc 1:** \textit{"Paris is the capital of France."} represented by vector $d_1 = [0.6, 0.8]$.
+    \item **Doc 2:** \textit{"Berlin is the capital of Germany."} represented by vector $d_2 = [-0.6, 0.8]$.
+\end{itemize}
+Retrieve the correct document and formulate the augmented prompt:
+\begin{enumerate}
+    \item **Calculate Cosine Similarity for Doc 1:**
+    \begin{itemize}
+        \item Dot product: $q \cdot d_1 = 0.8(0.6) + 0.6(0.8) = 0.48 + 0.48 = 0.96$.
+        \item Norm of $q$: $\|q\|_2 = \sqrt{0.8^2 + 0.6^2} = \sqrt{1.0} = 1.0$.
+        \item Norm of $d_1$: $\|d_1\|_2 = \sqrt{0.6^2 + 0.8^2} = \sqrt{1.0} = 1.0$.
+        \item Similarity: $\text{Sim}(q, d_1) = \frac{0.96}{1.0 \times 1.0} = 0.96$.
+    \end{itemize}
+    \item **Calculate Cosine Similarity for Doc 2:**
+    \begin{itemize}
+        \item Dot product: $q \cdot d_2 = 0.8(-0.6) + 0.6(0.8) = -0.48 + 0.48 = 0.0$.
+        \item Norm of $d_2$: $\|d_2\|_2 = \sqrt{(-0.6)^2 + 0.8^2} = \sqrt{1.0} = 1.0$.
+        \item Similarity: $\text{Sim}(q, d_2) = \frac{0.0}{1.0 \times 1.0} = 0.0$.
+    \end{itemize}
+    \item **Augment Prompt Context:**
+    Since $\text{Sim}(q, d_1) = 0.96 > 0.0$, we retrieve Doc 1. The augmented prompt passed to the LLM is:
+\begin{verbatim}
+Context: Paris is the capital of France.
+Question: What is the capital of France?
+Answer:
+\end{verbatim}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Suppose the user query is \textit{"Which country is Berlin in?"} represented by query vector $q = [-0.8, 0.6]$. Using the same database vectors $d_1 = [0.6, 0.8]$ and $d_2 = [-0.6, 0.8]$, calculate the cosine similarity for both documents and determine which document is retrieved to augment the prompt.
+    \item In production databases containing millions of documents, what is the purpose of a vector database index (e.g. HNSW or IVF) instead of calculating exact cosine similarity against every document vector in the database?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 48: Reciprocal Rank Fusion (RRF) for RAG}
+
+\subsection*{Concept}
+RRF merges ranked outputs from different retrieval engines (e.g. lexical search and dense semantic search) into a single scoring system:
+\begin{equation}
+\text{RRF}(d) = \sum_{m \in M} \frac{1}{k + r_m(d)}
+\end{equation}
+where $k$ is a constant (typically $60$) and $r_m(d)$ is the rank of document $d$ under model $m$.
+
+\subsection*{Why It Matters}
+It combines keyword precision with semantic recall, enhancing the quality of documents supplied to RAG pipelines.
+
+\subsection*{Solved Step-by-Step Example}
+Let constant $k = 60$.
+\begin{itemize}
+    \item Document A: Rank 2 (lexical), Rank 5 (semantic).
+    \item Document B: Rank 1 (lexical), Rank 50 (semantic).
+\end{itemize}
+Compare scores:
+\begin{enumerate}
+    \item Compute RRF for Document A:
+    \begin{equation*}
+    \text{RRF}(A) = \frac{1}{60 + 2} + \frac{1}{60 + 5} = \frac{1}{62} + \frac{1}{65} \approx 0.016129 + 0.015385 \approx 0.031514
+    \end{equation*}
+    \item Compute RRF for Document B:
+    \begin{equation*}
+    \text{RRF}(B) = \frac{1}{60 + 1} + \frac{1}{60 + 50} = \frac{1}{61} + \frac{1}{110} \approx 0.016393 + 0.009091 \approx 0.025484
+    \end{equation*}
+    \item Compare: $0.031514 > 0.025484$.
+\end{enumerate}
+Document A is ranked higher because it performs consistently well across both retrieval systems.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Find the RRF score of Document C if it is ranked 10th by lexical and 12th by semantic search.
+    \item How does the constant $k$ impact the influence of high-ranking vs. low-ranking documents?
+\end{enumerate}
+

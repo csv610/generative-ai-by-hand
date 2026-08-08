@@ -1,0 +1,104 @@
+\chapter{How a Generative Model Is Actually Trained}
+
+\subsection*{Prerequisite Box}
+Before reading this chapter, you should have completed:
+\begin{itemize}
+    \item Calculus and gradient descent (Chapter 8).
+    \item Next-token likelihood and loss computation (Chapter 5).
+\end{itemize}
+
+\section{The Core Concept: The Training Loop}
+Understanding individual mathematical operations is only half the battle. To build models, you must understand how these pieces fit into a unified training system. This chapter traces the complete engineering loop that allows neural networks to learn from large datasets.
+
+\subsection*{1. The Training Loop Pipeline}
+Every standard deep learning training run is an loop that repeats the following five steps:
+\begin{enumerate}
+    \item \textbf{Data Loading (Mini-Batches):} We cannot feed a terabyte of text to a GPU at once. Instead, we partition the dataset into small groups called \textbf{mini-batches} of size $B$.
+    \item \textbf{Forward Pass:} We pass the inputs through the model layers to calculate outputs (predictions) and compute the batch loss $\mathcal{L}$.
+    \item \textbf{Gradient Reset:} We clear out the gradient registers from the previous step.
+    \item \textbf{Backward Pass (Backprop):} We compute the gradients, which triggers the chain rule. Gradients flow backward through the computational graph, saving the partial derivatives $\nabla_\theta \mathcal{L}$ in GPU memory.
+    \item \textbf{Optimizer Step:} We apply the optimization rule (like Adam or SGD) to adjust the parameter weights:
+    \begin{equation}
+    \theta \leftarrow \theta - \eta \nabla_\theta \mathcal{L}
+    \end{equation}
+\end{enumerate}
+
+\subsection*{2. Key Optimization Parameters}
+\begin{itemize}
+    \item \textbf{Learning Rate ($\eta$):} Controls the step size. A learning rate that is too small ($10^{-6}$) makes training extremely slow; a learning rate that is too large ($10^{-1}$) causes the weights to oscillate wildly and explode.
+    \item \textbf{Weight Decay:} A regularization penalty added to the loss function to keep weights small, preventing the model from overfitting to the training set:
+    \begin{equation}
+    \mathcal{L}_{\text{total}} = \mathcal{L}_{\text{task}} + \lambda \sum \theta^2
+    \end{equation}
+    \item \textbf{Teacher Forcing:} During LLM training, we feed the actual ground-truth tokens as inputs to the model at each sequence step, even if the model made a mistake on the previous token. This prevents errors from compounding early in training.
+\end{itemize}
+
+\subsection*{3. Train vs. Evaluation Mode}
+Some neural network layers behave differently during training versus inference:
+\begin{itemize}
+    \item \textbf{Dropout:} Randomly deactivates neurons during training to prevent co-adaptation, but is completely disabled during evaluation to yield stable predictions.
+    \item \textbf{Normalization Layers:} Calculate batch-specific statistics (mean and variance) during training, but use running average statistics during evaluation.
+\end{itemize}
+
+\subsection*{What This Unlocks}
+After mastering this chapter, you can now understand:
+\begin{itemize}
+    \item How large-scale training engines (like Megatron-LM) partition parameters across multiple GPUs.
+    \item The role of learning rate schedulers in LLM training runs.
+    \item How to read training logs and troubleshoot loss divergence.
+\end{itemize}
+
+\section{Exercise 89: Adam Weight Decay Step}
+
+\subsection*{Solved Step-by-Step Example}
+Consider a weight $w = 2.0$ with computed gradient $g = -0.5$. Let the learning rate be $\eta = 0.1$, and the weight decay penalty parameter be $\lambda = 0.05$.
+Let us calculate the weight update using Stochastic Gradient Descent with Weight Decay:
+\begin{enumerate}
+    \item Compute the weight decay penalty:
+    \begin{equation*}
+    \text{Penalty} = \lambda \cdot w = 0.05 \times 2.0 = 0.1
+    \end{equation*}
+    \item Add the penalty to the gradient to get the total update direction:
+    \begin{equation*}
+    g_{\text{total}} = g + \lambda \cdot w = -0.5 + 0.1 = -0.4
+    \end{equation*}
+    \item Apply the step:
+    \begin{equation}
+    w \leftarrow w - \eta \cdot g_{\text{total}} = 2.0 - (0.1 \times -0.4) = 2.0 + 0.04 = 2.04
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given initial weight $w = 1.0$, gradient $g = 0.8$, learning rate $\eta = 0.1$, and weight decay $\lambda = 0.1$, compute the updated weight step-by-step.
+    \item Explain why adding $\lambda \cdot w$ to the gradient update forces weights to decay toward zero if there is no task gradient ($g=0$).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 90: Learning Rate Cosine Decay Schedule}
+
+\subsection*{Solved Step-by-Step Example}
+During training, we often decay the learning rate over time to allow the model to settle. A common choice is the Cosine Decay schedule:
+\begin{equation}
+\eta_t = \eta_{\text{min}} + \frac{1}{2}(\eta_{\text{max}} - \eta_{\text{min}})\left(1 + \cos\left(\frac{t}{T_{\text{max}}}\pi\right)\right)
+\end{equation}
+Let $\eta_{\text{max}} = 0.1$, $\eta_{\text{min}} = 0.0$, and total steps $T_{\text{max}} = 4$.
+Let us calculate the learning rate at step $t=2$ (midpoint of training):
+\begin{enumerate}
+    \item Calculate the fraction: $\frac{t}{T_{\text{max}}} = \frac{2}{4} = 0.5$.
+    \item Compute the cosine term: $\cos(0.5\pi) = 0$.
+    \item Compute $\eta_2$:
+    \begin{equation}
+    \eta_2 = 0.0 + \frac{1}{2}(0.1 - 0.0)(1 + 0) = 0.05
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Using the same parameters, calculate the learning rate at the start of training ($t=0$) and at the end of training ($t=4$).
+    \item Why is it beneficial to start training with a warm-up phase (increasing $\eta$ from zero) before starting the cosine decay?
+\end{enumerate}
+
+\newpage
+

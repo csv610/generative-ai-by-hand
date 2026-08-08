@@ -1,0 +1,303 @@
+\chapter{Latent \& Diffusion Generative Models}
+
+This chapter details the math behind architectures that generate high-fidelity samples (like images) from structured noise spaces.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85, every node/.style={transform shape, font=\small}]
+    \tikzset{
+        imgnode/.style={draw, thick, fill=blue!5, minimum size=1.8cm, align=center, rounded corners=0.1cm},
+        noisenode/.style={draw, thick, fill=gray!30, minimum size=1.8cm, align=center, rounded corners=0.1cm}
+    }
+    
+    % Image Boxes
+    \node[imgnode, fill=blue!20] (x0) at (0, 0) {Clean Image\\$x_0$};
+    \node[imgnode, fill=blue!12] (x1) at (3.5, 0) {Noise added\\$x_1$};
+    \node[imgnode, fill=blue!5] (xt) at (7.0, 0) {Noisy image\\$x_t$};
+    \node[noisenode] (xT) at (10.5, 0) {Pure Noise\\$x_T$};
+    
+    % Forward Arrows (Top)
+    \draw[-latex, blue, thick] (x0.north east) to[bend left=25] node[above, midway] {$q(x_1|x_0)$} (x1.north west);
+    \draw[-latex, blue, thick] (x1.north east) to[bend left=25] node[above, midway] {$q(x_t|x_{t-1})$} (xt.north west);
+    \draw[-latex, blue, thick] (xt.north east) to[bend left=25] node[above, midway] {$q(x_T|x_t)$} (xT.north west);
+    
+    % Reverse Arrows (Bottom)
+    \draw[latex-, orange, thick] (x0.south east) to[bend right=25] node[below, midway] {$p_\theta(x_0|x_1)$} (x1.south west);
+    \draw[latex-, orange, thick] (x1.south east) to[bend right=25] node[below, midway] {$p_\theta(x_{t-1}|x_t)$} (xt.south west);
+    \draw[latex-, orange, thick] (xt.south east) to[bend right=25] node[below, midway] {$p_\theta(x_{t-1}|x_T)$} (xT.south west);
+
+    % Labels
+    \node[blue, font=\bfseries] at (5.25, 1.2) {Forward Noise Process $q$ (Deterministic)};
+    \node[orange, font=\bfseries] at (5.25, -1.2) {Reverse Denoising Process $p_\theta$ (Generative Model)};
+\end{tikzpicture}
+\caption{Diffusion Generative Model: Forward vs. Reverse Markov Chains (Chapter 17)}
+\label{fig:diffusion_process}
+\end{figure}
+
+
+
+\section{Exercise 52: Variational Autoencoder (VAE) Differentiable Sampling}
+
+\subsection*{Concept}
+To allow gradient propagation through a stochastic node, the \textit{reparameterization trick} splits the sampling step by multiplying standard normal noise $\epsilon \sim \mathcal{N}(0, I)$ by the standard deviation $\sigma$ and adding the mean $\mu$:
+\begin{equation}
+z = \mu + \sigma \odot \epsilon
+\end{equation}
+where $\odot$ is the element-wise product.
+
+\subsection*{Why It Matters}
+Without this trick, backpropagation would stop at the random sampling node because sampling is non-differentiable, preventing the model from training end-to-end.
+
+\subsection*{Intuition Check}
+Why do we need this trick? Imagine backpropagation as a postman delivering letters (gradients) backward through a series of houses (mathematical operations). If the postman reaches a house named "Random Sampling" ($z \sim \mathcal{N}(\mu, \sigma)$), they find a blank wall with a rolling die. Because there is no mathematical equation connecting the input $\mu$ to the output $z$ (it's just a random roll), the postman cannot compute the derivative and the delivery stops. The reparameterization trick pulls the random die roll outside the house. By writing $z = \mu + \sigma \odot \epsilon$ where $\epsilon$ is a constant noise vector, the path from $\mu$ and $\sigma$ to $z$ is now built of simple additions and multiplications. The postman can walk right through, updating the network weights while $\epsilon$ acts as a harmless bystander.
+
+\subsection*{Solved Step-by-Step Example}
+Given mean $\mu = [0.8, -0.4]$, standard deviation $\sigma = [0.2, 0.1]$, and sampled noise $\epsilon = [1.5, -2.0]$.
+\begin{enumerate}
+    \item Compute element-wise product $\sigma \odot \epsilon$:
+    \begin{equation*}
+    \sigma \odot \epsilon = [0.2 \cdot 1.5, \ 0.1 \cdot (-2.0)] = [0.3, -0.2]
+    \end{equation*}
+    \item Add mean vector $\mu$:
+    \begin{equation}
+    z = [0.8 + 0.3, \ -0.4 + (-0.2)] = [1.1, -0.6]
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute $z$ if the encoder yields $\sigma = [0.5, 0.5]$ and noise is $\epsilon = [0.0, 0.0]$.
+    \item Show how the gradient $\frac{\partial z}{\partial \mu}$ is calculated.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 53: Discrete Kullback-Leibler (KL) Divergence}
+
+\subsection*{Concept}
+KL Divergence measures the distance between two probability distributions $P$ and $Q$:
+\begin{equation}
+D_{\text{KL}}(P \parallel Q) = \sum_i P_i \ln\left( \frac{P_i}{Q_i} \right)
+\end{equation}
+
+\subsection*{Why It Matters}
+VAEs use KL Divergence as a loss penalty to force the latent space distribution $Q$ to match a standard normal prior $P \sim \mathcal{N}(0, I)$, ensuring the latent space is continuous and easily sampled.
+
+\subsection*{Wikipedia-Free Concept: Why is KL Divergence Asymmetric?}
+KL Divergence measures \textit{surprise correlation}. It asks: \textit{"If I expected the probability of events to be $Q$ but the reality was actually $P$, how surprised will I be on average?"} Surprise is asymmetric. If you expect a rare event ($Q = 0.001$) and a common event happens ($P = 0.999$), you aren't very shocked. But if you expect a common event ($Q = 0.999$) and a rare event happens ($P = 0.001$), you are extremely surprised! Because expectations shape surprise differently in each direction, the divergence is asymmetric ($D_{\text{KL}}(P \parallel Q) \neq D_{\text{KL}}(Q \parallel P)$), which is why it is called a \textit{divergence} rather than a \textit{distance} metric.
+
+\subsection*{Solved Step-by-Step Example}
+Given target distribution $P = [0.7, 0.2, 0.1]$ and model output $Q = [0.5, 0.3, 0.2]$.
+Approximations: $\ln(1.4) \approx 0.3365$, $\ln(0.667) \approx -0.4055$, $\ln(0.5) \approx -0.6931$.
+\begin{enumerate}
+    \item Calculate components:
+    \begin{itemize}
+        \item Index 0: $0.7 \cdot \ln(0.7/0.5) \approx 0.7 \cdot 0.3365 \approx 0.2356$
+        \item Index 1: $0.2 \cdot \ln(0.2/0.3) \approx 0.2 \cdot (-0.4055) \approx -0.0811$
+        \item Index 2: $0.1 \cdot \ln(0.1/0.2) \approx 0.1 \cdot (-0.6931) \approx -0.0693$
+    \end{itemize}
+    \item Sum the components:
+    \begin{equation}
+    D_{\text{KL}}(P \parallel Q) = 0.2356 - 0.0811 - 0.0693 = 0.0852
+    \end{equation}
+\end{enumerate}
+The KL Divergence is approximately $0.085$.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate $D_{\text{KL}}(P \parallel Q)$ if $P = Q$.
+    \item Why is KL Divergence non-symmetric? Show that $D_{\text{KL}}(P \parallel Q) \neq D_{\text{KL}}(Q \parallel P)$ for the distributions above.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 54: Diffusion Model Forward Process (Adding Noise)}
+
+\subsection*{Concept}
+The forward process of a diffusion model adds Gaussian noise to an image over $T$ steps. We can calculate the noisy representation $x_t$ at any step $t$ directly from $x_0$ using:
+\begin{equation}
+x_t = \sqrt{\bar{\alpha}_t} x_0 + \sqrt{1 - \bar{\alpha}_t} \epsilon
+\end{equation}
+where $\bar{\alpha}_t = \prod_{s=1}^t \alpha_s$ represents the cumulative variance multiplier, and $\alpha_s = 1 - \beta_s$ is the step-wise variance multiplier.
+
+\subsection*{Why It Matters}
+This formulation allows the network to train on arbitrary steps $t$ in a single forward pass, bypassing the need to simulate all steps sequentially.
+
+\subsection*{Solved Step-by-Step Example}
+Pixel value $x_0 = 1.5$, noise sample $\epsilon = -0.8$, cumulative variance coefficient $\bar{\alpha}_t = 0.9$.
+Useful values: $\sqrt{0.9} \approx 0.9487$, $\sqrt{0.1} \approx 0.3162$.
+\begin{enumerate}
+    \item Substitute variables:
+    \begin{equation*}
+    x_t = \sqrt{0.9} \cdot (1.5) + \sqrt{0.1} \cdot (-0.8)
+    \end{equation*}
+    \item Compute terms:
+    \begin{itemize}
+        \item Signal component: $0.9487 \times 1.5 = 1.4231$
+        \item Noise component: $0.3162 \times (-0.8) = -0.2530$
+    \end{itemize}
+    \item Add terms:
+    \begin{equation}
+    x_t = 1.4231 - 0.2530 = 1.1701
+    \end{equation}
+\end{enumerate}
+The noisy pixel representation is $1.170$.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate $x_t$ if the cumulative variance is $\bar{\alpha}_t = 0.5$ (high noise step).
+    \item What happens to the signal component as $t \rightarrow T$ (assuming cumulative variance $\bar{\alpha}_t \rightarrow 0$)?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 55: Diffusion Model Reverse Process (Denoising Step)}
+
+\subsection*{Concept}
+The reverse process of a diffusion model generates an image by iteratively removing noise. Starting from pure noise $x_T \sim \mathcal{N}(0, I)$, a neural network (such as a U-Net or Diffusion Transformer) predicts the noise $\epsilon_\theta(x_t, t)$ present in the current representation $x_t$. The denoised step $x_{t-1}$ is then calculated using:
+\begin{equation}
+x_{t-1} = \frac{1}{\sqrt{\alpha_t}} \left( x_t - \frac{\beta_t}{\sqrt{1 - \bar{\alpha}_t}} \epsilon_\theta(x_t, t) \right) + \sigma_t z
+\end{equation}
+where:
+\begin{itemize}
+    \item $\beta_t$ is the variance at step $t$ and $\alpha_t = 1 - \beta_t$.
+    \item $\bar{\alpha}_t$ is the cumulative product of $\alpha_i$ from step $1$ to $t$.
+    \item $\sigma_t$ is the standard deviation of noise added back for stochastic sampling (in deterministic DDIM, $\sigma_t = 0$).
+    \item $z \sim \mathcal{N}(0, I)$ is random Gaussian noise.
+\end{itemize}
+
+\subsection*{Why It Matters}
+This step is the core generation mechanism inside models like Stable Diffusion. By repeating this denoising step hundreds of times, the model gradually recovers structure and generates a clear, high-fidelity image from pure noise.
+
+\subsection*{Solved Step-by-Step Example}
+We trace a deterministic denoising step ($\sigma_t = 0$) for a single pixel at step $t = 10$.
+Given:
+\begin{itemize}
+    \item Current noisy pixel value: $x_t = 0.8$
+    \item Predicted noise from network: $\epsilon_\theta(x_t, t) = 0.5$
+    \item Schedule variables: $\beta_t = 0.1 \implies \alpha_t = 0.9 \implies \sqrt{\alpha_t} \approx 0.9487$
+    \item Cumulative scale: $\bar{\alpha}_t = 0.2 \implies \sqrt{1 - \bar{\alpha}_t} = \sqrt{0.8} \approx 0.8944$
+\end{itemize}
+Calculate $x_{t-1}$:
+\begin{enumerate}
+    \item **Calculate the scaled noise component:**
+    \begin{equation*}
+    \text{Scaled Noise} = \frac{\beta_t}{\sqrt{1 - \bar{\alpha}_t}} \epsilon_\theta(x_t, t) = \frac{0.1}{0.8944} \times 0.5 \approx 0.1118 \times 0.5 = 0.0559
+    \end{equation*}
+    \item **Subtract the scaled noise from the noisy pixel:**
+    \begin{equation*}
+    x_{\text{diff}} = x_t - 0.0559 = 0.8 - 0.0559 = 0.7441
+    \end{equation*}
+    \item **Scale by $1 / \sqrt{\alpha_t}$ to get the denoised value $x_{t-1}$:**
+    \begin{equation}
+    x_{t-1} = \frac{1}{0.9487} \times 0.7441 \approx 1.0541 \times 0.7441 \approx 0.7844
+    \end{equation}
+\end{enumerate}
+The pixel value is successfully denoised from $0.8$ to $0.7844$.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Denoise the pixel $x_t = 1.2$ if the predicted noise is $\epsilon_\theta = 0.8$ under the same schedule.
+    \item Explain why we add random noise $\sigma_t z$ back during stochastic sampling (DDPM), whereas we set it to zero for deterministic sampling (DDIM).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 56: Diffusion Image Inpainting \& Outpainting}
+
+\subsection*{Concept}
+Image edit tasks modify regions of an image while preserving others:
+\begin{itemize}
+    \item \textbf{Inpainting:} Modifies the interior of an image (e.g., removing an object).
+    \item \textbf{Outpainting:} Extends the borders of an image (e.g., expanding the canvas).
+\end{itemize}
+At each reverse denoising step $t$, we use a binary mask $M$ (where $M_i = 1$ for pixels to be generated/altered, and $M_i = 0$ for pixels to be preserved). 
+
+For the known region ($M_i = 0$), we sample the pixel state directly by adding noise to the original ground-truth pixel $x_0$ using the forward diffusion equation:
+\begin{equation}
+x_{t-1}^{\text{known}} = \sqrt{\bar{\alpha}_{t-1}} x_0 + \sqrt{1 - \bar{\alpha}_{t-1}} \epsilon, \quad \epsilon \sim \mathcal{N}(0, I)
+\end{equation}
+For the unknown region ($M_i = 1$), we use the predicted state generated by the model's reverse denoising step:
+\begin{equation}
+x_{t-1}^{\text{unknown}} = \frac{1}{\sqrt{\alpha_t}} \left( x_t - \frac{\beta_t}{\sqrt{1 - \bar{\alpha}_t}} \epsilon_\theta(x_t, t) \right)
+\end{equation}
+The final representation $x_{t-1}$ is formed by combining the two regions:
+\begin{equation}
+x_{t-1} = (1 - M) \odot x_{t-1}^{\text{known}} + M \odot x_{t-1}^{\text{unknown}}
+\end{equation}
+where $\odot$ represents the element-wise product.
+
+\subsection*{Why It Matters}
+This prevents the known regions of the image from drifting or degrading during generation, forcing the model to generate only the masked portions while maintaining global coherence.
+
+\subsection*{Solved Step-by-Step Example}
+We trace the generation of a 2-pixel image $x$ at step $t-1$:
+\begin{itemize}
+    \item Pixel 0 is known (unmasked: $M_0 = 0$, ground-truth $x_{0} = 1.0$, noise sample $\epsilon_0 = 0.5$).
+    \item Pixel 1 is unknown (masked: $M_1 = 1$).
+    \item Schedule variables: $\bar{\alpha}_{t-1} = 0.81 \implies \sqrt{\bar{\alpha}_{t-1}} = 0.9$, $\sqrt{1 - \bar{\alpha}_{t-1}} = \sqrt{0.19} \approx 0.4359$.
+    \item The model's reverse process yields the denoised unknown pixel value: $x_{t-1}^{\text{unknown}} = 0.75$.
+\end{itemize}
+Calculate the merged state $x_{t-1}$:
+\begin{enumerate}
+    \item **Calculate the noised known pixel $x_{t-1, 0}^{\text{known}}$:**
+    \begin{equation*}
+    x_{t-1, 0}^{\text{known}} = \sqrt{\bar{\alpha}_{t-1}} (1.0) + \sqrt{1 - \bar{\alpha}_{t-1}} (0.5) = 0.9(1.0) + 0.4359(0.5) = 0.9 + 0.2180 = 1.1180
+    \end{equation*}
+    \item **Merge pixels using the binary mask $M = [0, 1]$:**
+    \begin{itemize}
+        \item Pixel 0 (unmasked):
+        \begin{equation*}
+        x_{t-1, 0} = (1 - 0) \times 1.1180 + 0 \times 0.75 = 1.1180
+        \end{equation*}
+        \item Pixel 1 (masked):
+        \begin{equation*}
+        x_{t-1, 1} = (1 - 1) \times x_{t-1, 1}^{\text{known}} + 1 \times 0.75 = 0.75
+        \end{equation*}
+    \end{itemize}
+\end{enumerate}
+The resulting merged vector is $x_{t-1} = [1.1180, 0.75]$.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Trace the calculation if the mask is changed to $M = [1, 0]$ (inpainting Pixel 0 and preserving Pixel 1). Assume the reverse process yields $x_{t-1}^{\text{unknown}} = -0.2$ for Pixel 0, and Pixel 1's ground truth is $x_0 = -1.0$ with noise sample $\epsilon_1 = -0.3$.
+    \item Explain how outpainting differs from inpainting from a mask layout perspective.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 56A: Classifier-Free Guidance (CFG) in Diffusion}
+
+\subsection*{Concept}
+CFG interpolates between a conditional noise prediction $\epsilon_c$ (using text prompt) and an unconditional noise prediction $\epsilon_u$ (ignoring prompt):
+\begin{equation}
+\epsilon_g = \epsilon_u + w(\epsilon_c - \epsilon_u)
+\end{equation}
+where $w$ is the guidance scale.
+
+\subsection*{Why It Matters}
+CFG is the main control parameter in text-to-image models (Stable Diffusion) that dictates how closely the generator adheres to the text description.
+
+\subsection*{Solved Step-by-Step Example}
+Given $\epsilon_u = [0.2, -0.4]$, $\epsilon_c = [0.8, -1.2]$, and scale $w = 2.0$.
+\begin{enumerate}
+    \item Calculate difference:
+    \begin{equation*}
+    \epsilon_c - \epsilon_u = [0.8 - 0.2, \ -1.2 - (-0.4)] = [0.6, -0.8]
+    \end{equation*}
+    \item Multiply by scale $w = 2.0$:
+    \begin{equation*}
+    2.0 \times [0.6, -0.8] = [1.2, -1.6]
+    \end{equation*}
+    \item Add unconditional prediction $\epsilon_u$:
+    \begin{equation}
+    \epsilon_g = [0.2, -0.4] + [1.2, -1.6] = [1.4, -2.0]
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate the guided noise if $w = 1.0$. What does this correspond to?
+    \item Compute $\epsilon_g$ if the guidance scale is set to a negative value ($w = -1.0$).
+\end{enumerate}
+

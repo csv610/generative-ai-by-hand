@@ -1,0 +1,257 @@
+\chapter{Capstone: End-to-End Transformer Block Trace}
+
+This concluding chapter integrates all the mathematical layers covered in the previous chapters into a single, end-to-end forward pass of a toy 1-layer, 1-head Transformer block. We will trace a 2-token sequence through the entire neural network stack.
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rectangle, minimum width=3.5cm, minimum height=0.8cm, fill=blue!10, align=center, rounded corners},
+  add/.style={draw, circle, minimum size=0.6cm, fill=green!10, inner sep=0pt},
+  arrow/.style={->, >=stealth, thick}
+]
+  % Nodes
+  \node (input) at (0,0) {Input $X$};
+  \node[box] (norm1) at (0,1.2) {Pre-RMSNorm};
+  \node[box] (attn) at (0,2.4) {Self-Attention};
+  \node[add] (add1) at (0,3.6) {$+$};
+  
+  \node[box] (norm2) at (0,4.8) {Pre-RMSNorm};
+  \node[box] (mlp) at (0,6.0) {FFN (MLP with ReLU)};
+  \node[add] (add2) at (0,7.2) {$+$};
+  \node (output) at (0,8.4) {Output $Y$};
+
+  % Connections
+  \draw[arrow] (input) -- (norm1);
+  \draw[arrow] (norm1) -- (attn);
+  \draw[arrow] (attn) -- (add1);
+  
+  \draw[arrow] (add1) -- (norm2);
+  \draw[arrow] (norm2) -- (mlp);
+  \draw[arrow] (mlp) -- (add2);
+  \draw[arrow] (add2) -- (output);
+  
+  % Skip connections
+  \draw[arrow] (input.west) -- ++(-1.5,0) |- (add1.west) node[pos=0.25, left] {Skip 1};
+  \draw[arrow] (add1.east) -- ++(1.5,0) |- (add2.east) node[pos=0.25, right] {Skip 2};
+\end{tikzpicture}
+\caption{Pre-LayerNorm / Pre-RMSNorm Transformer Block Architecture}
+\end{figure}
+
+\section{The Architecture \& Initialization}
+
+\subsection*{Parameters}
+We define a toy Transformer block with the following configurations:
+\begin{itemize}
+    \item Sequence length $L = 2$ (tokens: ``Hi'', ``AI'').
+    \item Hidden dimension $d = 2$.
+    \item Number of attention heads $H = 1$, head dimension $d_{head} = 2$.
+\end{itemize}
+
+\subsection*{Model Weights}
+We initialize the following weight parameters for our network:
+\begin{itemize}
+    \item Embedding weights for inputs $X \in \mathbb{R}^{2 \times 2}$ (representing token embeddings already looked up):
+    \begin{equation}
+    X = \begin{bmatrix} 1.0 & 2.0 \\ -1.0 & 0.0 \end{bmatrix}
+    \end{equation}
+    \item Projection weights $W_Q, W_K, W_V \in \mathbb{R}^{2 \times 2}$ (attention weights):
+    \begin{equation}
+    W_Q = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}, \quad W_K = \begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix}, \quad W_V = \begin{bmatrix} 1 & 1 \\ 0 & 1 \end{bmatrix}
+    \end{equation}
+    \item Output Projection weight $W_O \in \mathbb{R}^{2 \times 2}$:
+    \begin{equation}
+    W_O = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}
+    \end{equation}
+    \item Feed-Forward weights $W_1 \in \mathbb{R}^{2 \times 2}$ and $W_2 \in \mathbb{R}^{2 \times 2}$ (using ReLU activation):
+    \begin{equation}
+    W_1 = \begin{bmatrix} 1 & -1 \\ 2 & 0 \end{bmatrix}, \quad W_2 = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}
+    \end{equation}
+    \item Normalization scale $\gamma = [1.0, 1.0]$ and shift $\beta = [0.0, 0.0]$ (for RMSNorm steps).
+\end{itemize}
+
+\newpage
+
+\section{Step-by-Step Forward Pass}
+
+We will trace the computations step by step.
+
+\subsection*{Step 1: Input Normalization (RMSNorm)}
+Before applying attention, we perform Pre-RMSNorm on $X$. For each row $x_i$, we calculate the root mean square and normalize:
+\begin{equation*}
+\text{RMS}(x_i) = \sqrt{\frac{1}{2} \sum_{j} x_{i,j}^2}
+\end{equation*}
+
+\begin{enumerate}
+    \item **Row 0: $x_0 = [1.0, 2.0]$**
+    \begin{equation*}
+    \text{RMS}(x_0) = \sqrt{\frac{1.0^2 + 2.0^2}{2}} = \sqrt{\frac{5.0}{2}} = \sqrt{2.5} \approx 1.5811
+    \end{equation*}
+    \begin{equation*}
+    \hat{x}_0 = \frac{x_0}{\text{RMS}(x_0)} = \begin{bmatrix} \frac{1.0}{1.5811} & \frac{2.0}{1.5811} \end{bmatrix} \approx \begin{bmatrix} 0.6325 & 1.2649 \end{bmatrix}
+    \end{equation*}
+    
+    \item **Row 1: $x_1 = [-1.0, 0.0]$**
+    \begin{equation*}
+    \text{RMS}(x_1) = \sqrt{\frac{(-1.0)^2 + 0.0^2}{2}} = \sqrt{0.5} \approx 0.7071
+    \end{equation*}
+    \begin{equation*}
+    \hat{x}_1 = \frac{x_1}{\text{RMS}(x_1)} = \begin{bmatrix} \frac{-1.0}{0.7071} & \frac{0.0}{0.7071} \end{bmatrix} \approx \begin{bmatrix} -1.4142 & 0.0 \end{bmatrix}
+    \end{equation*}
+\end{enumerate}
+
+Thus, the normalized input matrix is:
+\begin{equation}
+X_{\text{norm}} \approx \begin{bmatrix} 0.6325 & 1.2649 \\ -1.4142 & 0.0 \end{bmatrix}
+\end{equation}
+
+\subsection*{Step 2: Self-Attention Projections}
+We project $X_{\text{norm}}$ into Query, Key, and Value vectors:
+\begin{enumerate}
+    \item **Queries ($Q = X_{\text{norm}} W_Q$):**
+    \begin{equation*}
+    Q = \begin{bmatrix} 0.6325 & 1.2649 \\ -1.4142 & 0.0 \end{bmatrix} \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix} = \begin{bmatrix} 0.6325 & 1.2649 \\ -1.4142 & 0.0 \end{bmatrix}
+    \end{equation*}
+    
+    \item **Keys ($K = X_{\text{norm}} W_K$):**
+    \begin{equation*}
+    K = \begin{bmatrix} 0.6325 & 1.2649 \\ -1.4142 & 0.0 \end{bmatrix} \begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix} = \begin{bmatrix} 1.2649 & 0.6325 \\ 0.0 & -1.4142 \end{bmatrix}
+    \end{equation*}
+    
+    \item **Values ($V = X_{\text{norm}} W_V$):**
+    \begin{equation*}
+    V = \begin{bmatrix} 0.6325 & 1.2649 \\ -1.4142 & 0.0 \end{bmatrix} \begin{bmatrix} 1 & 1 \\ 0 & 1 \end{bmatrix} = \begin{bmatrix} 0.6325 & 1.8974 \\ -1.4142 & -1.4142 \end{bmatrix}
+    \end{equation*}
+\end{enumerate}
+
+\newpage
+
+\subsection*{Step 3: Attention Weight Calculation}
+We calculate the raw attention logits:
+\begin{equation*}
+S = Q K^T
+\end{equation*}
+\begin{equation*}
+S = \begin{bmatrix} 0.6325 & 1.2649 \\ -1.4142 & 0.0 \end{bmatrix} \begin{bmatrix} 1.2649 & 0.0 \\ 0.6325 & -1.4142 \end{bmatrix}
+\end{equation*}
+\begin{itemize}
+    \item $S_{0,0} = (0.6325 \cdot 1.2649) + (1.2649 \cdot 0.6325) \approx 0.8000 + 0.8000 = 1.6000$
+    \item $S_{0,1} = (0.6325 \cdot 0.0) + (1.2649 \cdot -1.4142) \approx 0.0 - 1.7888 = -1.7888$
+    \item $S_{1,0} = (-1.4142 \cdot 1.2649) + (0.0 \cdot 0.6325) \approx -1.7888$
+    \item $S_{1,1} = (-1.4142 \cdot 0.0) + (0.0 \cdot -1.4142) = 0.0$
+\end{itemize}
+
+Dividing by the scaling factor $\sqrt{d_{head}} = \sqrt{2} \approx 1.4142$:
+\begin{equation*}
+S_{\text{scaled}} = \frac{S}{1.4142} \approx \begin{bmatrix} 1.1314 & -1.2649 \\ -1.2649 & 0.0 \end{bmatrix}
+\end{equation*}
+
+Now, apply Row-wise Softmax:
+\begin{enumerate}
+    \item **Row 0: $[1.1314, -1.2649]$**
+    \begin{itemize}
+        \item Exponentials: $e^{1.1314} \approx 3.100$, $e^{-1.2649} \approx 0.282$. Sum = $3.382$.
+        \item Attn Weights: $A_{0,0} = \frac{3.100}{3.382} \approx 0.9166$, $A_{0,1} = \frac{0.282}{3.382} \approx 0.0834$.
+    \end{itemize}
+    
+    \item **Row 1: $[-1.2649, 0.0]$**
+    \begin{itemize}
+        \item Exponentials: $e^{-1.2649} \approx 0.282$, $e^0 = 1.0$. Sum = $1.282$.
+        \item Attn Weights: $A_{1,0} = \frac{0.282}{1.282} \approx 0.2200$, $A_{1,1} = \frac{1.0}{1.282} \approx 0.7800$.
+    \end{itemize}
+\end{enumerate}
+
+Thus, the Attention weight matrix is:
+\begin{equation}
+A \approx \begin{bmatrix} 0.9166 & 0.0834 \\ 0.2200 & 0.7800 \end{bmatrix}
+\end{equation}
+
+\subsection*{Step 4: Value Aggregation}
+Multiply attention weights by the value matrix:
+\begin{equation*}
+O = A V = \begin{bmatrix} 0.9166 & 0.0834 \\ 0.2200 & 0.7800 \end{bmatrix} \begin{bmatrix} 0.6325 & 1.8974 \\ -1.4142 & -1.4142 \end{bmatrix}
+\end{equation*}
+\begin{itemize}
+    \item $O_{0,0} = (0.9166 \cdot 0.6325) + (0.0834 \cdot -1.4142) \approx 0.5798 - 0.1179 = 0.4619$
+    \item $O_{0,1} = (0.9166 \cdot 1.8974) + (0.0834 \cdot -1.4142) \approx 1.7392 - 0.1179 = 1.6213$
+    \item $O_{1,0} = (0.2200 \cdot 0.6325) + (0.7800 \cdot -1.4142) \approx 0.1392 - 1.1031 = -0.9639$
+    \item $O_{1,1} = (0.2200 \cdot 1.8974) + (0.7800 \cdot -1.4142) \approx 0.4174 - 1.1031 = -0.6857$
+\end{itemize}
+
+Since $W_O = I$, the output of the attention layer is:
+\begin{equation}
+O \approx \begin{bmatrix} 0.4619 & 1.6213 \\ -0.9639 & -0.6857 \end{bmatrix}
+\end{equation}
+
+\newpage
+
+\subsection*{Step 5: Attention Residual Connection}
+Add the attention layer output to the original input embeddings:
+\begin{equation}
+X_{\text{mid}} = X + O = \begin{bmatrix} 1.0 & 2.0 \\ -1.0 & 0.0 \end{bmatrix} + \begin{bmatrix} 0.4619 & 1.6213 \\ -0.9639 & -0.6857 \end{bmatrix} = \begin{bmatrix} 1.4619 & 3.6213 \\ -1.9639 & -0.6857 \end{bmatrix}
+\end{equation}
+
+\subsection*{Step 6: Feed-Forward Network (FFN)}
+Before applying the feed-forward projection, we perform the second Pre-RMSNorm on $X_{\text{mid}}$:
+\begin{enumerate}
+    \item **Row 0: $[1.4619, 3.6213]$**
+    \begin{equation*}
+    \text{RMS} = \sqrt{\frac{1.4619^2 + 3.6213^2}{2}} = \sqrt{\frac{2.1372 + 13.1138}{2}} = \sqrt{7.6255} \approx 2.7614
+    \end{equation*}
+    \begin{equation*}
+    \hat{x}_0 \approx \begin{bmatrix} 1.4619/2.7614 & 3.6213/2.7614 \end{bmatrix} \approx \begin{bmatrix} 0.5294 & 1.3114 \end{bmatrix}
+    \end{equation*}
+    
+    \item **Row 1: $[-1.9639, -0.6857]$**
+    \begin{equation*}
+    \text{RMS} = \sqrt{\frac{(-1.9639)^2 + (-0.6857)^2}{2}} = \sqrt{\frac{3.8569 + 0.4702}{2}} = \sqrt{2.1636} \approx 1.4709
+    \end{equation*}
+    \begin{equation*}
+    \hat{x}_1 \approx \begin{bmatrix} -1.9639/1.4709 & -0.6857/1.4709 \end{bmatrix} \approx \begin{bmatrix} -1.3352 & -0.4662 \end{bmatrix}
+    \end{equation*}
+\end{enumerate}
+
+Thus:
+\begin{equation*}
+X_{\text{mid\_norm}} \approx \begin{bmatrix} 0.5294 & 1.3114 \\ -1.3352 & -0.4662 \end{bmatrix}
+\end{equation*}
+
+Now, compute the linear projection $H_1 = X_{\text{mid\_norm}} W_1$:
+\begin{equation*}
+H_1 = \begin{bmatrix} 0.5294 & 1.3114 \\ -1.3352 & -0.4662 \end{bmatrix} \begin{bmatrix} 1 & -1 \\ 2 & 0 \end{bmatrix} = \begin{bmatrix} (0.5294 \cdot 1) + (1.3114 \cdot 2) & -0.5294 \\ (-1.3352 \cdot 1) + (-0.4662 \cdot 2) & 1.3352 \end{bmatrix}
+\end{equation*}
+\begin{equation*}
+H_1 \approx \begin{bmatrix} 3.1522 & -0.5294 \\ -2.2676 & 1.3352 \end{bmatrix}
+\end{equation*}
+
+Apply the ReLU activation function, $H_{\text{act}} = \max(0, H_1)$:
+\begin{equation*}
+H_{\text{act}} \approx \begin{bmatrix} 3.1522 & 0.0 \\ 0.0 & 1.3352 \end{bmatrix}
+\end{equation*}
+
+Since $W_2 = I$, the output of the FFN is:
+\begin{equation}
+FFN(X) = H_{\text{act}} W_2 \approx \begin{bmatrix} 3.1522 & 0.0 \\ 0.0 & 1.3352 \end{bmatrix}
+\end{equation}
+
+\subsection*{Step 7: Final Residual Connection}
+Add the FFN output back to the residual pathway $X_{\text{mid}}$ to obtain the block output:
+\begin{equation}
+Y = X_{\text{mid}} + FFN(X) = \begin{bmatrix} 1.4619 & 3.6213 \\ -1.9639 & -0.6857 \end{bmatrix} + \begin{bmatrix} 3.1522 & 0.0 \\ 0.0 & 1.3352 \end{bmatrix} = \begin{bmatrix} 4.6141 & 3.6213 \\ -1.9639 & 0.6495 \end{bmatrix}
+\end{equation}
+
+We have completed the forward pass! The output representations of the tokens ``Hi'' and ``AI'' after this Transformer layer are the rows of the matrix $Y$:
+\begin{itemize}
+    \item ``Hi'' $\rightarrow [4.6141, 3.6213]$
+    \item ``AI'' $\rightarrow [-1.9639, 0.6495]$
+\end{itemize}
+
+---
+
+\section{Exercise 84A: End-to-End Capstone Calculations}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the final output $Y$ if the activation function is changed to a linear identity function (no non-linearity).
+    \item Verify how the final residual output would change if we used Post-LayerNorm (applying normalization after the residual addition) rather than Pre-RMSNorm.
+\end{enumerate}
+

@@ -1,0 +1,527 @@
+\chapter{Activation Functions \& Losses}
+
+This chapter details how neural layers apply non-linearities and trace validation parameters.
+
+\section{Special Section: The 12 Boba Activation Functions Reference}
+
+To provide a complete reference, let us explore the mathematical and conceptual formulation of the twelve major activation functions featured in modern architectures.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Activation Function} & \textbf{Mathematical Equation} & \textbf{Analogy \& Role} \\ \midrule
+1. \textbf{Softmax} & $P(z_i) = e^{z_i} / \sum_j e^{z_j}$ & Dividing coupon value across boba shops. \\
+2. \textbf{Sigmoid} & $\sigma(x) = 1 / (1 + e^{-x})$ & Probability of returning to a single shop. \\
+3. \textbf{Tanh} & $\tanh(x) = (e^x - e^{-x}) / (e^x + e^{-x})$ & Word-of-mouth recommendations ($+1$ to $-1$). \\
+4. \textbf{ReLU} & $\max(0, x)$ & Shuttering bankruptcy cases immediately. \\
+5. \textbf{Leaky ReLU} & $\max(\alpha x, x)$ & Chapter 11 partial restructuring debt. \\
+6. \textbf{ELU} & $x \text{ if } x > 0 \text{ else } \alpha(e^x - 1)$ & Smoothing debt with a credit cap. \\
+7. \textbf{SiLU} & $x \cdot \sigma(x)$ & Dip into debt before recovery. \\
+8. \textbf{GELU} & $x \cdot \Phi(x)$ & Normal distributions scale weighting. \\
+9. \textbf{LSE} & $\ln \sum_i e^{x_i}$ & Combined rating for multi-typhoons. \\
+10. \textbf{Softplus} & $\ln(1 + e^x)$ & Single typhoon vs baseline. \\
+11. \textbf{GLU} & $(x W + b) \otimes \sigma(x V + c)$ & Learned gating of linear projections. \\
+12. \textbf{SwiGLU} & $(x W + b) \otimes \text{SiLU}(x V + c)$ & Modern LLM gate (overdrive). \\
+\bottomrule
+\end{tabular}
+\caption{Mathematical Overview of Activation Functions}
+\end{table}
+
+\newpage
+
+\section{Exercise 22: Sigmoid Activation}
+
+\subsection*{Concept}
+The Sigmoid function maps any real-valued number to a probability value between $0$ and $1$:
+\begin{equation}
+\sigma(x) = \frac{1}{1 + e^{-x}}
+\end{equation}
+
+\subsection*{Why It Matters}
+Historically used as the activation function for output layers in binary classification, Sigmoid is widely used in modern transformers as a gating mechanism (e.g., inside Gated Linear Units and Swish activations) to control information flow.
+
+\subsection*{Solved Step-by-Step Example}
+Given input $x = 2.0$.
+Approximation: $e^{-2.0} \approx 0.1353$.
+\begin{enumerate}
+    \item Compute denominator:
+    \begin{equation*}
+    1 + e^{-2.0} \approx 1 + 0.1353 = 1.1353
+    \end{equation*}
+    \item Divide 1 by the denominator:
+    \begin{equation}
+    \sigma(2.0) = \frac{1}{1.1353} \approx 0.881
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate $\sigma(0.0)$ exactly.
+    \item Compute $\sigma(-1.0)$ given $e^{1.0} \approx 2.718$.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 23: Tanh (Hyperbolic Tangent) Activation}
+
+\subsection*{Concept}
+The Tanh function is a squashing function that maps real-valued inputs to the range $[-1, 1]$:
+\begin{equation}
+\tanh(x) = \frac{e^x - e^{-x}}{e^x + e^{-x}}
+\end{equation}
+
+\subsection*{Why It Matters}
+Tanh outputs are zero-centered, meaning that negative inputs are mapped to negative outputs, and positive inputs to positive outputs. This centering helps accelerate training convergence compared to the strictly positive Sigmoid function.
+
+\subsection*{Solved Step-by-Step Example}
+Given input $x = 1.0$.
+Approximations: $e^{1.0} \approx 2.718$, $e^{-1.0} \approx 0.368$.
+\begin{enumerate}
+    \item Calculate numerator:
+    \begin{equation*}
+    e^{1.0} - e^{-1.0} \approx 2.718 - 0.368 = 2.350
+    \end{equation*}
+    \item Calculate denominator:
+    \begin{equation*}
+    e^{1.0} + e^{-1.0} \approx 2.718 + 0.368 = 3.086
+    \end{equation*}
+    \item Divide numerator by denominator:
+    \begin{equation}
+    \tanh(1.0) = \frac{2.350}{3.086} \approx 0.762
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute $\tanh(0.0)$ exactly.
+    \item Show the relationship between $\tanh(x)$ and $\sigma(x)$. (Hint: express $\tanh(x)$ in terms of $\sigma(2x)$).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 24: ReLU (Rectified Linear Unit) Activation}
+
+\subsection*{Concept}
+ReLU is a piecewise linear function that outputs the input directly if it is positive, and zero otherwise:
+\begin{equation}
+f(x) = \max(0, x)
+\end{equation}
+
+\subsection*{Why It Matters}
+ReLU is computationally efficient because it requires only a threshold comparison. By outputting zero for negative values, it induces sparsity in activations, allowing models to learn localized, independent feature representations.
+
+\subsection*{Solved Step-by-Step Example}
+Given inputs $x_1 = -2.5$ and $x_2 = 3.2$.
+\begin{enumerate}
+    \item Apply threshold to $x_1$:
+    \begin{equation}
+    f(-2.5) = \max(0, -2.5) = 0
+    \end{equation}
+    \item Apply threshold to $x_2$:
+    \begin{equation}
+    f(3.2) = \max(0, 3.2) = 3.2
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute $f(-0.01)$ and $f(0.01)$ under the ReLU function.
+    \item Discuss the ``dying ReLU'' problem. Under what conditions does a neuron become inactive during training?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 25: Leaky ReLU Activation}
+
+\subsection*{Concept}
+Leaky ReLU prevents dead neurons by introducing a small, non-zero slope $\alpha$ (typically $0.01$) for negative inputs:
+\begin{equation}
+f(x) = \max(\alpha x, x)
+\end{equation}
+
+\subsection*{Why It Matters}
+By assigning a tiny gradient to negative values, Leaky ReLU ensures that backpropagation gradients continue to flow back to parameters even when neurons are inactive, addressing the dying ReLU bottleneck.
+
+\subsection*{Solved Step-by-Step Example}
+Given input $x = -2.0$ and slope coefficient $\alpha = 0.01$.
+\begin{enumerate}
+    \item Multiply the negative input by the slope $\alpha$:
+    \begin{equation*}
+    \alpha x = 0.01 \times (-2.0) = -0.02
+    \end{equation*}
+    \item Compare with the original input:
+    \begin{equation}
+    f(-2.0) = \max(-0.02, -2.0) = -0.02
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute $f(-5.0)$ for $\alpha = 0.1$.
+    \item How does Parametric ReLU (PReLU) extend Leaky ReLU?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 26: ELU (Exponential Linear Unit) Activation}
+
+\subsection*{Concept}
+ELU smooths the negative activation boundary using an exponential function, saturating to a negative value $-\alpha$ as $x \rightarrow -\infty$:
+\begin{equation}
+f(x) = \begin{cases} x & \text{if } x > 0 \\ \alpha(e^x - 1) & \text{if } x \leq 0 \end{cases}
+\end{equation}
+
+\subsection*{Why It Matters}
+ELU brings the mean activation closer to zero, which helps speed up learning. The smooth exponential curve for negative values makes the function continuously differentiable, reducing noise during gradient descent updates.
+
+\subsection*{Solved Step-by-Step Example}
+Given input $x = -1.0$ and scale parameter $\alpha = 1.0$.
+Approximation: $e^{-1.0} \approx 0.3679$.
+\begin{enumerate}
+    \item Since $x \leq 0$, apply the exponential formula:
+    \begin{equation}
+    f(-1.0) = 1.0 \times (e^{-1.0} - 1.0) \approx 0.3679 - 1.0 = -0.632
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute $f(-2.0)$ with $\alpha = 1.5$. (Hint: $e^{-2} \approx 0.1353$).
+    \item Show that ELU is continuous at $x = 0$. Is its derivative continuous at $x = 0$ when $\alpha = 1$? Prove mathematically.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 27: SiLU (Sigmoid Linear Unit / Swish) Activation}
+
+\subsection*{Concept}
+SiLU (also known as Swish) scales the input by its Sigmoid activation:
+\begin{equation}
+f(x) = x \cdot \sigma(x) = \frac{x}{1 + e^{-x}}
+\end{equation}
+
+\subsection*{Why It Matters}
+SiLU is self-gated. It is smooth, non-monotonic, and exhibits a small bump below zero, meaning that small negative values are preserved. SiLU has replaced ReLU in many modern architectures, including Google's Gemma and Meta's Llama models.
+
+\subsection*{Solved Step-by-Step Example}
+Given input $x = 1.0$.
+Approximation: $e^{-1.0} \approx 0.3679$.
+\begin{enumerate}
+    \item Calculate the Sigmoid gate $\sigma(1.0)$:
+    \begin{equation*}
+    \sigma(1.0) = \frac{1}{1 + e^{-1.0}} \approx \frac{1}{1 + 0.3679} \approx 0.7311
+    \end{equation*}
+    \item Multiply by input $x = 1.0$:
+    \begin{equation}
+    f(1.0) = 1.0 \times 0.7311 \approx 0.731
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the SiLU activation output for $x = -1.0$.
+    \item Write the mathematical derivative of $\text{SiLU}(x)$ in terms of $\sigma(x)$ and $\text{SiLU}(x)$.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 28: GELU (Gaussian Error Linear Unit) Activation}
+
+\subsection*{Concept}
+GELU weights inputs by their value under a cumulative standard normal distribution $\Phi(x)$:
+\begin{equation}
+\text{GELU}(x) = x \Phi(x) \approx 0.5x \left( 1 + \tanh\left( \sqrt{\frac{2}{\pi}} (x + 0.044715 x^3) \right) \right)
+\end{equation}
+
+\subsection*{Why It Matters}
+GELU is smooth and provides non-zero gradients for negative inputs, replacing ReLU in state-of-the-art architectures (GPT-3, GPT-4, Llama).
+
+\subsection*{Solved Step-by-Step Example}
+Given scalar input $x = 1.0$.
+Constants: $\sqrt{2/\pi} \approx 0.79788$.
+\begin{enumerate}
+    \item Compute the inner term:
+    \begin{equation*}
+    x + 0.044715 x^3 = 1.0 + 0.044715(1)^3 = 1.044715
+    \end{equation*}
+    \item Multiply by coefficient:
+    \begin{equation*}
+    0.79788 \times 1.044715 \approx 0.8336
+    \end{equation*}
+    \item Apply $\tanh$:
+    \begin{equation*}
+    \tanh(0.8336) \approx 0.6823
+    \end{equation*}
+    \item Compute final output:
+    \begin{equation}
+    \text{GELU}(1.0) \approx 0.5 \cdot (1.0) \cdot (1 + 0.6823) = 0.841
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate the approximated $\text{GELU}(0.0)$.
+    \item Why does $\text{GELU}(x) \rightarrow 0$ as $x \rightarrow -\infty$?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 29: Log-Sum-Exp (LSE) Function}
+
+\subsection*{Concept}
+LSE acts as a smooth approximation of the maximum function for a vector of values:
+\begin{equation}
+\text{LSE}(x) = \ln \left( \sum_{i} e^{x_i} \right)
+\end{equation}
+
+\subsection*{Why It Matters}
+LSE is mathematically stable and is widely used to prevent numerical underflow and overflow in deep learning frameworks. The derivative of LSE is the Softmax function, cementing its mathematical role in cross-entropy calculations.
+
+\subsection*{Intuition Check}
+Why is it called the "smooth maximum"? If you have inputs like $x = [2.0, 10.0, 3.0]$, the maximum is $10.0$. However, the standard $\max(x)$ function has a sharp corner at the maximum value, which makes it non-differentiable at that exact point. To keep gradients flowing smoothly, we use LSE. Because we exponentiate the inputs, the largest input ($e^{10.0} \approx 22,026$) completely dominates the others ($e^{2.0} \approx 7.4$ and $e^{3.0} \approx 20.1$). When we take the logarithm of the sum, $\ln(22,026 + 7.4 + 20.1) \approx 10.001$, which is extremely close to the true maximum of $10.0$, but behaves as a smooth, continuous curve that we can easily take derivatives of.
+
+\subsection*{Solved Step-by-Step Example}
+Given inputs $x = [2.0, 1.0]$.
+Approximations: $e^{2.0} \approx 7.3891$, $e^{1.0} \approx 2.7183$.
+\begin{enumerate}
+    \item Sum the exponentials of the inputs:
+    \begin{equation*}
+    \text{Sum} \approx 7.3891 + 2.7183 = 10.1074
+    \end{equation*}
+    \item Take the natural logarithm of the sum:
+    \begin{equation}
+    \text{LSE}(x) = \ln(10.1074) \approx 2.313
+    \end{equation}
+\end{enumerate}
+Note that $\max(2.0, 1.0) = 2.0$. The LSE value ($2.313$) is a smooth approximation of this maximum.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute LSE for $x = [0.0, 0.0]$.
+    \item Show that $\text{LSE}(x + c) = \text{LSE}(x) + c$ (translation invariance), which is used to prevent numerical overflow.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 30: Softplus Activation}
+
+\subsection*{Concept}
+Softplus is a smooth approximation of the ReLU function:
+\begin{equation}
+f(x) = \ln(1 + e^x)
+\end{equation}
+
+\subsection*{Why It Matters}
+Softplus is strictly positive and smooth at zero, providing a continuous gradient. The derivative of the Softplus function is exactly the Sigmoid function: $f'(x) = \sigma(x)$.
+
+\subsection*{Solved Step-by-Step Example}
+Given input $x = 1.0$.
+Approximation: $e^{1.0} \approx 2.7183$.
+\begin{enumerate}
+    \item Add 1 to the exponential:
+    \begin{equation*}
+    1 + e^{1.0} \approx 1 + 2.7183 = 3.7183
+    \end{equation*}
+    \item Compute the natural logarithm:
+    \begin{equation}
+    f(1.0) = \ln(3.7183) \approx 1.313
+    \end{equation}
+\end{enumerate}
+Note that $\text{ReLU}(1.0) = 1.0$. The Softplus value ($1.313$) is a smooth approximation of this value.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute $f(-1.0)$ under the Softplus function.
+    \item Prove that the derivative of $f(x) = \ln(1 + e^x)$ is indeed the Sigmoid function $\sigma(x)$.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 31: GLU (Gated Linear Unit) Activation}
+
+\subsection*{Concept}
+A Gated Linear Unit (GLU) multiplies two linear projections of the input, applying a Sigmoid gate to one of them:
+\begin{equation}
+\text{GLU}(x) = (x W + b) \otimes \sigma(x V + c)
+\end{equation}
+where $\otimes$ is the element-wise (Hadamard) product.
+
+\subsection*{Why It Matters}
+GLU allows networks to dynamically choose which features pass through the gate. This selective propagation has been shown to improve sequence modeling capacity in recurrent and convolutional layers.
+
+\subsection*{Solved Step-by-Step Example}
+Assume the input linear path evaluates to $a = x W + b = 2.0$, and the gating path evaluates to $g = x V + c = 0.0$.
+\begin{enumerate}
+    \item Compute the Sigmoid activation of the gate path:
+    \begin{equation*}
+    \sigma(0.0) = \frac{1}{1 + e^0} = 0.5
+    \end{equation*}
+    \item Multiply the linear path by the gate value:
+    \begin{equation}
+    \text{GLU}(x) = 2.0 \times 0.5 = 1.0
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the output if the linear path is $a = 4.0$ and the gate path is $g = 2.0$. (Hint: $\sigma(2.0) \approx 0.881$).
+    \item If the input $x \in \mathbb{R}^{d}$, what are the dimensions of the projection matrices $W$ and $V$?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 32: SwiGLU Activation}
+
+\subsection*{Concept}
+SwiGLU is a variant of the Gated Linear Unit. It replaces the Sigmoid gate with a SiLU (Swish) gate:
+\begin{equation}
+\text{SwiGLU}(x) = (x W + b) \otimes \text{SiLU}(x V + c)
+\end{equation}
+Typically, the bias term is omitted in large model implementations.
+
+\subsection*{Why It Matters}
+SwiGLU is the standard activation function in state-of-the-art LLMs (like Llama 2, Llama 3, Gemma, Mistral). It outperforms standard ReLU and GELU layers by allowing more complex, smooth non-linear gating.
+
+\subsection*{Solved Step-by-Step Example}
+Assume the linear path is $a = x W = 2.0$ and the gating path is $g = x V = 1.0$.
+\begin{enumerate}
+    \item Compute the SiLU activation of the gate path (using the result from Exercise 27):
+    \begin{equation*}
+    \text{SiLU}(1.0) \approx 0.731
+    \end{equation*}
+    \item Multiply the linear path by the gate value:
+    \begin{equation}
+    \text{SwiGLU}(x) = 2.0 \times 0.731 = 1.462
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the SwiGLU output if $a = -3.0$ and $g = -1.0$. (Hint: $\text{SiLU}(-1.0) \approx -0.269$).
+    \item Why does SwiGLU require three projection matrices ($W$, $V$, and an output projection matrix $W_2$) in a Feed-Forward Network (FFN) layer?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 33: Cross-Entropy Loss}
+
+\subsection*{Concept}
+Cross-entropy loss measures how "surprised" or "disappointed" a model is when it sees the correct answer. 
+
+Imagine you are playing a guessing game. The true answer is a single category (like the word \texttt{"is"}). The true target distribution is a \textbf{one-hot vector} $y$, which places 100\% probability ($1.0$) on the correct answer and 0\% on all incorrect options: $y = [0, 1, 0]$.
+
+Your model makes a guess, outputting a probability distribution $P$ across the vocabulary: $P = [0.195, 0.717, 0.088]$. 
+
+To measure how wrong the model is, we do not need to look at its wrong guesses. We only look at the probability it assigned to the correct class (here, $P_{\text{correct}} = 0.717$). We calculate the loss as:
+\begin{equation}
+L = -\ln(P_{\text{correct}})
+\end{equation}
+The negative logarithm acts as a **penalty scale**:
+\begin{itemize}
+    \item If the model is 100\% confident in the correct answer ($P_{\text{correct}} = 1.0$), the loss is $-\ln(1.0) = 0$ (no surprise, zero penalty).
+    \item If the model is only 50\% confident ($P_{\text{correct}} = 0.5$), the loss rises to $-\ln(0.5) \approx 0.693$.
+    \item If the model is highly unconfident ($P_{\text{correct}} = 0.01$), the loss shoots up to $-\ln(0.01) \approx 4.605$.
+    \item If the model places 0\% probability on the correct answer ($P_{\text{correct}} \to 0$), the loss goes to infinity ($\infty$).
+\end{itemize}
+
+Mathematically, when there are multiple categories, this generalizes to the formula:
+\begin{equation}
+L = -\sum_i y_i \ln(P_i)
+\end{equation}
+Because $y$ is a one-hot vector (all zeros, except for a single $1$ at the correct index $k$), the summation collapses to just a single term: $L = - (1 \cdot \ln(P_k)) = -\ln(P_k)$.
+
+\subsection*{Why It Matters}
+Minimizing token-level cross-entropy loss forces the model to assign the maximum possible probability to the correct token at each step of training. It heavily penalizes incorrect predictions with an infinite gradient as confidence in the correct choice drops, forcing rapid learning.
+
+\subsection*{Solved Step-by-Step Example}
+Vocabulary: $[\text{``cat''}, \text{``is''}, \text{``fun''}]$.
+Target: ``is'' (Index 1 $\implies y = [0, 1, 0]$).
+Model output: $P = [0.195, 0.717, 0.088]$. Approximation: $\ln(0.717) \approx -0.333$.
+\begin{enumerate}
+    \item Isolate index 1 where $y_i = 1$:
+    \begin{equation*}
+    L = - (1 \cdot \ln(P_1)) = -\ln(0.717)
+    \end{equation*}
+    \item Compute:
+    \begin{equation}
+    L \approx -(-0.333) = 0.333
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate the loss if the target is ``cat'' (index 0) instead. (Hint: $\ln(0.195) \approx -1.635$).
+    \item What is the minimum possible cross-entropy loss, and under what conditions does it occur?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 34: Multi-Layer Perceptron (MLP) Backpropagation}
+
+\subsection*{Concept}
+Backpropagation uses the chain rule of calculus to compute loss gradients w.r.t model parameters. For a 2-layer network $y = w_2 \cdot \text{ReLU}(w_1 x + b_1) + b_2$ and Mean Squared Error (MSE) loss:
+\begin{equation}
+\frac{\partial L}{\partial y_{\text{pred}}} = 2(y_{\text{pred}} - y_{\text{target}})
+\end{equation}
+\begin{equation}
+\frac{\partial L}{\partial w_2} = \frac{\partial L}{\partial y_{\text{pred}}} \cdot h^T, \quad \frac{\partial L}{\partial h} = w_2^T \frac{\partial L}{\partial y_{\text{pred}}}
+\end{equation}
+\begin{equation}
+\frac{\partial L}{\partial z_1} = \frac{\partial L}{\partial h} \odot \text{ReLU}'(z_1), \quad \frac{\partial L}{\partial w_1} = \frac{\partial L}{\partial z_1} \cdot x^T
+\end{equation}
+
+\subsection*{Why It Matters}
+Understanding the backprop equations by hand illustrates how gradients flow back through activations, why dead ReLUs halt gradient flow (since $\text{ReLU}'(z) = 0$ for $z < 0$), and how parameters update via gradient descent.
+
+\subsection*{Solved Step-by-Step Example}
+A 1D input $x = [1.0]$, weight $w_1 = [2.0]$ (bias $b_1 = 0$), hidden $h = \text{ReLU}(z_1)$, weight $w_2 = [1.5]$ (bias $b_2 = 0$), target $y_{\text{target}} = [2.0]$.
+\begin{enumerate}
+    \item **Forward Pass:**
+    \begin{itemize}
+        \item $z_1 = w_1 x = 2.0 \times 1.0 = 2.0$.
+        \item $h = \max(0, 2.0) = 2.0$.
+        \item $y_{\text{pred}} = w_2 h = 1.5 \times 2.0 = 3.0$.
+        \item Loss $L = (3.0 - 2.0)^2 = 1.0$.
+    \end{itemize}
+    \item **Calculate Output Loss Gradient ($\frac{\partial L}{\partial y_{\text{pred}}}$):**
+    \begin{equation*}
+    \frac{\partial L}{\partial y_{\text{pred}}} = 2(3.0 - 2.0) = 2.0
+    \end{equation*}
+    \item **Calculate Weight $w_2$ Gradient:**
+    \begin{equation*}
+    \frac{\partial L}{\partial w_2} = \frac{\partial L}{\partial y_{\text{pred}}} \cdot h = 2.0 \times 2.0 = 4.0
+    \end{equation*}
+    \item **Backpropagate to Hidden Layer ($h$ and $z_1$):**
+    \begin{itemize}
+        \item $\frac{\partial L}{\partial h} = w_2 \cdot \frac{\partial L}{\partial y_{\text{pred}}} = 1.5 \times 2.0 = 3.0$
+        \item Since $z_1 = 2.0 > 0$, the ReLU derivative is $\text{ReLU}'(z_1) = 1.0$.
+        \item $\frac{\partial L}{\partial z_1} = \frac{\partial L}{\partial h} \times 1.0 = 3.0$
+    \end{itemize}
+    \item **Calculate Weight $w_1$ Gradient:**
+    \begin{equation}
+    \frac{\partial L}{\partial w_1} = \frac{\partial L}{\partial z_1} \cdot x = 3.0 \times 1.0 = 3.0
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the gradients if the target is changed to $y_{\text{target}} = [3.0]$ (resulting in a loss of 0).
+    \item Recalculate $\frac{\partial L}{\partial w_1}$ if the input was $x = [-1.0]$ instead, making the hidden pre-activation $z_1 = -2.0$.
+\end{enumerate}
+
+\subsection*{Relation of Functions}
+
+\textbf{Softmax \& Sigmoid Relation}\\
+The Sigmoid function is a special case of Softmax for two classes. If we have logits $z = [x, 0]$, then the Softmax probability of the first class is:
+\begin{equation}
+P(z_0) = \frac{e^x}{e^x + e^0} = \frac{e^x}{e^x + 1} = \frac{1}{1 + e^{-x}} = \sigma(x)
+\end{equation}
+
+\textbf{GLU vs SwiGLU Gating Mechanism}\\
+Gated linear units split the input vector into two paths. One path computes a standard linear projection, and the other path computes a gating signal using an activation function. The element-wise product ($\otimes$) of the two paths forms the final output. In SwiGLU:
+\begin{equation}
+\text{SwiGLU}(x) = (x W_1 + b_1) \otimes \text{SiLU}(x W_2 + b_2)
+\end{equation}
+This allows the network to dynamically scale parameter information, which has been shown to improve performance in transformer layers.
+

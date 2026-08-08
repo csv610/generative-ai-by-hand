@@ -1,0 +1,107 @@
+\chapter{Multimodal Foundations}
+
+This chapter details the mathematical frameworks that connect text, images, and temporal contexts.
+
+\section{Exercise 57: CLIP Contrastive Alignment}
+
+\subsection*{Concept}
+CLIP maps text $T_i$ and images $I_j$ into a shared embedding space. During contrastive pre-training, we compute a cosine similarity matrix $S = T I^T$ and apply Softmax normalization. The model is trained to align matching pairs ($i=j$) by minimizing cross-entropy against the Identity matrix:
+\begin{equation}
+Y = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 1.0 \end{bmatrix}
+\end{equation}
+
+\subsection*{Why It Matters}
+CLIP establishes a bridge between visual concepts and language. It acts as the semantic core for zero-shot classifiers and text-conditioned generative models (Stable Diffusion).
+
+\subsection*{Solved Step-by-Step Example}
+A batch of 2 text-image pairs in a shared 2D space.
+Text embeddings: $T_1 = [1.0, 0.0]$, $T_2 = [0.0, 1.0]$.
+Image embeddings: $I_1 = [0.8, 0.6]$, $I_2 = [-0.6, 0.8]$.
+\begin{enumerate}
+    \item **Calculate the similarity matrix $S = T I^T$:**
+    \begin{itemize}
+        \item $S_{0,0} = T_1 \cdot I_1 = 1.0(0.8) + 0.0(0.6) = 0.8$
+        \item $S_{0,1} = T_1 \cdot I_2 = 1.0(-0.6) + 0.0(0.8) = -0.6$
+        \item $S_{1,0} = T_2 \cdot I_1 = 0.0(0.8) + 1.0(0.6) = 0.6$
+        \item $S_{1,1} = T_2 \cdot I_2 = 0.0(-0.6) + 1.0(0.8) = 0.8$
+    \end{itemize}
+    \begin{equation*}
+    S = \begin{bmatrix} 0.8 & -0.6 \\ 0.6 & 0.8 \end{bmatrix}
+    \end{equation*}
+    \item **Calculate Row 0 Softmax (Text-to-Image probabilities for $T_1$):**
+    \begin{itemize}
+        \item Exponentials: $e^{0.8} \approx 2.2255$, $e^{-0.6} \approx 0.5488$. Sum = $2.7743$.
+        \item Probabilities: $P_{0,0} = 2.2255 / 2.7743 \approx 0.8022$, \ $P_{0,1} = 0.5488 / 2.7743 \approx 0.1978$.
+    \end{itemize}
+    \item **Compute the Cross-Entropy Loss for Pair 0:**
+    Since the target label for $T_1$ is $I_1$ (Index 0):
+    \begin{equation}
+    L_0 = -\ln(P_{0,0}) = -\ln(0.8022) \approx 0.2204
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the Softmax probabilities and Cross-Entropy Loss for Row 1 ($T_2$). (Hint: $e^{0.6} \approx 1.8221$).
+    \item What is the minimum possible CLIP batch loss, and how does scaling the batch size impact training?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 58A: Multimodal Video Spacetime Patching}
+
+\subsection*{Concept}
+A video tensor $V \in \mathbb{R}^{T \times H \times W \times C}$ consists of $T$ frames of resolution $H \times W$ with $C$ color channels. We divide it into non-overlapping spacetime patches of size $P_T \times P_H \times P_W$.
+Each patch is flattened into a 1D vector of size:
+\begin{equation}
+D_{\text{flat}} = P_T \times P_H \times P_W \times C
+\end{equation}
+We project this vector to the LLM hidden dimension $d$ using projection weights $W_{\text{proj}} \in \mathbb{R}^{D_{\text{flat}} \times d}$ and bias $b \in \mathbb{R}^d$:
+\begin{equation}
+p_i = x_i W_{\text{proj}} + b
+\end{equation}
+
+\subsection*{Why It Matters}
+Spacetime patching allows models like Google Gemini or OpenAI Sora to process temporal frames and spatial pixels concurrently as standard sequence tokens, bypassing the need for separate recurrent networks.
+
+\subsection*{Solved Step-by-Step Example}
+Given a video patch vector $x = [0.8, 0.4]^T$ (representing a single pixel traced over 2 frames) and LLM dimension $d=2$:
+Let $W_{\text{proj}} = \begin{bmatrix} 2.0 & 0.0 \\ 0.0 & 1.0 \end{bmatrix}$ and $b = \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix}$. Compute the projected token $p_1$:
+\begin{align*}
+p_1 = x^T W_{\text{proj}} + b &= \begin{bmatrix} 0.8 & 0.4 \end{bmatrix} \begin{bmatrix} 2.0 & 0.0 \\ 0.0 & 1.0 \end{bmatrix} + \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix} \\
+&= \begin{bmatrix} 1.6 & 0.4 \end{bmatrix} + \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix} = \begin{bmatrix} 1.7 \\ 0.5 \end{bmatrix}
+\end{align*}
+
+\subsection*{Practice Worksheet}
+Given a video patch vector $x = [0.6, 0.2]^T$, projection weights $W_{\text{proj}} = \begin{bmatrix} 1.0 & 2.0 \\ -1.0 & 1.0 \end{bmatrix}$ and bias $b = \begin{bmatrix} 0.5 \\ 0.0 \end{bmatrix}$. Compute the projected visual token vector $p$.
+
+\vspace{1.5cm}
+\hrule
+
+\newpage
+
+\section{Exercise 58B: Audio Spectrogram Patch Projection}
+
+\subsection*{Concept}
+Raw audio waveforms are continuous 1D signals. We convert them to 2D Log-Mel Spectrograms using Short-Time Fourier Transforms (STFT). We then slice the spectrogram along the time axis into column vectors (representing the frequency intensities active at each time step) and project them to the LLM dimension $d$.
+
+\subsection*{Why It Matters}
+Converting audio waveforms to 2D spectrograms leverages the same spatial convolution and patch projection structures used in image vision models, creating a unified architecture for audio-language modeling.
+
+\subsection*{Solved Step-by-Step Example}
+Given a time slice vector $a = [0.5, 0.2]^T$ representing 2 frequency bins active at time step $t_1$, and projection parameters $W_a = \begin{bmatrix} 2.0 & 0.0 \\ 0.0 & 1.0 \end{bmatrix}$, $b_a = \begin{bmatrix} 0.0 \\ 0.5 \end{bmatrix}$:
+Compute the projected audio token $p_{\text{audio}}$:
+\begin{align*}
+p_{\text{audio}} = a^T W_a + b_a &= \begin{bmatrix} 0.5 & 0.2 \end{bmatrix} \begin{bmatrix} 2.0 & 0.0 \\ 0.0 & 1.0 \end{bmatrix} + \begin{bmatrix} 0.0 \\ 0.5 \end{bmatrix} \\
+&= \begin{bmatrix} 1.0 & 0.2 \end{bmatrix} + \begin{bmatrix} 0.0 \\ 0.5 \end{bmatrix} = \begin{bmatrix} 1.0 \\ 0.7 \end{bmatrix}
+\end{align*}
+
+\subsection*{Practice Worksheet}
+Given a spectrogram time slice vector $a = [0.4, 0.8]^T$, projection parameters $W_a = \begin{bmatrix} 1.0 & -1.0 \\ 0.5 & 2.0 \end{bmatrix}$, and bias $b_a = \begin{bmatrix} 0.1 \\ 0.1 \end{bmatrix}$. Compute the projected audio token vector $p_{\text{audio}}$.
+
+\vspace{1.5cm}
+\hrule
+
+\newpage
+
+

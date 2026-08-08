@@ -1,0 +1,400 @@
+\chapter{Calculus Foundations: Derivatives, Gradients, and Backpropagation}
+
+\subsection*{Prerequisite Box}
+Before reading this chapter, you should be comfortable with:
+\begin{itemize}
+    \item Vector and matrix operations (Chapter 2).
+    \item Basic functions and variables.
+\end{itemize}
+
+\section*{System Landscape: The Gradient Highway}
+Backpropagation is the mathematical engine of learning. It is a systematic implementation of the chain rule that allows us to calculate how every single parameter in a massive network affects the final prediction error. 
+The gradient flow follows a systematic cycle:
+\begin{enumerate}
+    \item **Forward Pass:** The inputs flow from left to right, computing activations and saving intermediate states in memory.
+    \item **Loss Evaluation:** The model compares its output against the target to calculate the final scalar error $\mathcal{L}$.
+    \item **Backward Pass:** The gradient of the loss $\frac{\partial \mathcal{L}}{\partial \mathcal{L}} = 1.0$ is propagated back from right to left. Every node multiplies the incoming upstream gradient by its local derivative to update parameters and route gradients to earlier layers.
+\end{enumerate}
+
+\subsection*{Architectural Curiosities \& Design "Why"}
+\begin{itemize}
+    \item \textbf{Why does backpropagation run backward instead of forward?}
+    Forward-mode differentiation computes how a single input affects all outputs. Backward-mode differentiation (backpropagation) computes how all inputs affect a single output (the loss $\mathcal{L}$). Since neural networks have millions of parameters (inputs to the function) but only a single scalar loss value (the output), running backward calculates all parameter gradients in a single pass. Running forward would require running the pass millions of times—one for each parameter—which is computationally impossible.
+    \item \textbf{Why does addition act as a "gradient router"?}
+    For an addition node $z = x + y$, the local derivatives are $\frac{\partial z}{\partial x} = 1$ and $\frac{\partial z}{\partial y} = 1$. According to the chain rule, the backpropagated gradients are $\frac{\partial \mathcal{L}}{\partial x} = \frac{\partial \mathcal{L}}{\partial z} \cdot 1$ and $\frac{\partial \mathcal{L}}{\partial y} = \frac{\partial \mathcal{L}}{\partial z} \cdot 1$. Thus, addition passes the upstream gradient to all its inputs completely unchanged, acting as a router. This is the mathematical secret behind ResNet and Transformer residual connections.
+\end{itemize}
+
+\subsection*{Black Box Pathology: Exploding and Vanishing Gradients}
+The backpropagation process is a long sequence of multiplications. If the local derivatives are consistently greater than $1.0$, the gradients will grow exponentially as they flow backward, causing **Gradient Explosion** (which overflows float coordinates and breaks training). If local derivatives are less than $1.0$ (e.g. in sigmoid activations or saturated softmax), the gradients shrink exponentially, causing **Gradient Vanishing** (freezing early layer weights so they never learn).
+
+\subsection*{System Assembly Step: From Math to Code}
+In production frameworks like PyTorch, the entire forward graph is recorded dynamically:
+\begin{itemize}
+    \item Creating tensors with \texttt{requires\_grad=True} instructs PyTorch to build a computational graph of all operations.
+    \item Calling \texttt{loss.backward()} triggers the dynamic backward pass, executing the chain rule and saving parameter gradients in \texttt{tensor.grad}.
+\end{itemize}
+
+\section{8.1: Derivatives and Partial Derivatives}
+Once we define a network and compute its loss $\mathcal{L}$, the model must learn. The derivative $df/dx$ measures how much a function's output changes when we nudge its input $x$ by a tiny amount. 
+
+In deep learning, the loss depends on millions of parameters. We use the **partial derivative** $\frac{\partial \mathcal{L}}{\partial w_i}$ to measure how the loss changes when we nudge a single weight $w_i$, keeping all other weights constant.
+
+\section{8.2: The Gradient Vector}
+The gradient $\nabla_\theta \mathcal{L}$ is a vector containing the partial derivatives of the loss with respect to every parameter in our model:
+\begin{equation}
+\nabla_\theta \mathcal{L} = \begin{bmatrix} \frac{\partial \mathcal{L}}{\partial \theta_1} \\ \frac{\partial \mathcal{L}}{\partial \theta_2} \\ \vdots \\ \frac{\partial \mathcal{L}}{\partial \theta_d} \end{bmatrix}
+\end{equation}
+The gradient vector points in the direction of the steepest increase of the loss function. Since our goal is to minimize error, we move in the opposite direction (steepest descent) by subtracting the gradient:
+\begin{equation}
+\theta \leftarrow \theta - \eta \nabla_\theta \mathcal{L}
+\end{equation}
+where $\eta$ is the learning rate.
+
+\section{8.3: The Chain Rule and Computational Graphs}
+A neural network is a sequence of nested functions: $y = f(g(h(x)))$. To find the derivative of the output with respect to the input, we apply the chain rule of calculus:
+\begin{equation}
+\frac{dy}{dx} = \frac{dy}{df} \cdot \frac{df}{dg} \cdot \frac{dg}{dh} \cdot \frac{dh}{dx}
+\end{equation}
+We represent this visually as a **computational graph**, where nodes are mathematical operations (multiplications, additions, activations) and edges are the data flow.
+*   **Forward Pass:** We compute the values of each node from left to right.
+*   **Backward Pass:** We propagate gradients from right to left, multiplying incoming gradients by local derivatives.
+
+\section{8.4: Backpropagation through a Layer}
+During backpropagation, each layer receives an upstream gradient (representing the sensitivity of the loss to the layer's output). The layer multiplies this upstream gradient by its local derivatives to compute:
+\begin{enumerate}
+    \item Gradients with respect to weights (used to update parameters).
+    \item Gradients with respect to inputs (passed backward to preceding layers).
+\end{enumerate}
+
+\section{8.5: The Optimizer Update Step}
+Once gradients are accumulated in $\nabla_\theta \mathcal{L}$, the optimizer applies the update rule. In standard Stochastic Gradient Descent (SGD), the weight is updated directly. In advanced optimizers like **AdamW** (used in LLMs, Chapter 23), the update incorporates running averages of historical gradients (momentum) and gradient scales (variance), plus a weight decay penalty.
+
+\subsection*{What This Unlocks}
+After mastering this chapter, you can now understand:
+\begin{itemize}
+    \item How gradients flow backward through activation layers (Chapter 9).
+    \item How parameters update in optimization algorithms like Adam (Chapter 23).
+    \item How weights are updated in low-rank adaptations (LoRA) (Chapter 14).
+\end{itemize}
+
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9, every node/.style={transform shape, font=\small}]
+    \tikzset{
+        varnode/.style={draw, circle, thick, fill=blue!10, minimum size=0.9cm, align=center},
+        opnode/.style={draw, circle, thick, fill=gray!15, minimum size=0.9cm, align=center}
+    }
+    
+    % Forward Nodes
+    \node[varnode] (x) at (0, 1.5) {$x$};
+    \node[varnode] (w) at (0, 0.0) {$w$};
+    \node[opnode] (mult) at (2.0, 0.75) {$\times$};
+    \node[varnode, fill=orange!10] (z) at (4.0, 0.75) {$z$};
+    \node[varnode] (b) at (4.0, -0.75) {$b$};
+    \node[opnode] (add) at (6.0, 0.0) {$+$};
+    \node[varnode, fill=orange!15] (a) at (8.0, 0.0) {$a$};
+    \node[opnode, fill=green!15] (sig) at (10.0, 0.0) {$\sigma$};
+    \node[varnode, fill=blue!15] (y) at (12.0, 0.0) {$y$};
+    
+    % Forward paths
+    \draw[-latex, blue, thick] (x) -- (mult) node[midway, above left] {Forward};
+    \draw[-latex, blue, thick] (w) -- (mult);
+    \draw[-latex, blue, thick] (mult) -- (z);
+    \draw[-latex, blue, thick] (z) -- (add);
+    \draw[-latex, blue, thick] (b) -- (add);
+    \draw[-latex, blue, thick] (add) -- (a);
+    \draw[-latex, blue, thick] (a) -- (sig);
+    \draw[-latex, blue, thick] (sig) -- (y);
+    
+    % Backward paths (curved underneath)
+    \draw[latex-, red, dashed, thick] (sig) to[bend left=30] node[midway, below] {$\frac{\partial \mathcal{L}}{\partial a} = \frac{\partial \mathcal{L}}{\partial y} \sigma'(a)$} (y);
+    \draw[latex-, red, dashed, thick] (add) to[bend left=30] node[midway, below] {$\frac{\partial \mathcal{L}}{\partial z} = \frac{\partial \mathcal{L}}{\partial a}$} (a);
+    \draw[latex-, red, dashed, thick] (mult) to[bend left=30] node[midway, below] {$\frac{\partial \mathcal{L}}{\partial w} = \frac{\partial \mathcal{L}}{\partial z} \cdot x$} (z);
+    
+    \draw[latex-, red, dashed, thick] (0.8, -0.3) -- ++(-0.8, -0.6) node[left, red] {$\frac{\partial \mathcal{L}}{\partial w}$};
+    \draw[latex-, red, dashed, thick] (4.8, -1.0) -- ++(-0.8, -0.6) node[left, red] {$\frac{\partial \mathcal{L}}{\partial b}$};
+\end{tikzpicture}
+\caption{Forward vs. Backward Pass in a Computational Graph (Chapter 8)}
+\label{fig:backprop_graph}
+\end{figure}
+
+\section{Exercise 83: Computational Graph Partial Derivatives}
+
+\subsection*{Solved Step-by-Step Example}
+Consider the computational node representing multiplication: $z = x \cdot y$.
+Suppose we receive an incoming gradient from upstream, $\frac{\partial \mathcal{L}}{\partial z} = 5$.
+Let us calculate the local partial derivatives and the backpropagated gradients for the inputs $x$ and $y$:
+\begin{enumerate}
+    \item Calculate the local derivatives:
+    \begin{equation*}
+    \frac{\partial z}{\partial x} = y, \quad \frac{\partial z}{\partial y} = x
+    \end{equation*}
+    \item Apply the chain rule to find downstream gradients:
+    \begin{align*}
+    \frac{\partial \mathcal{L}}{\partial x} &= \frac{\partial \mathcal{L}}{\partial z} \cdot \frac{\partial z}{\partial x} = 5 \cdot y \\
+    \frac{\partial \mathcal{L}}{\partial y} &= \frac{\partial \mathcal{L}}{\partial z} \cdot \frac{\partial z}{\partial y} = 5 \cdot x
+    \end{align*}
+    If $x=2$ and $y=3$, then $\frac{\partial \mathcal{L}}{\partial x} = 15$ and $\frac{\partial \mathcal{L}}{\partial y} = 10$.
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item For an addition node $z = x + y$, if the upstream gradient is $\frac{\partial \mathcal{L}}{\partial z} = 4$, compute the downstream gradients $\frac{\partial \mathcal{L}}{\partial x}$ and $\frac{\partial \mathcal{L}}{\partial y}$.
+    \item For a squared node $y = x^2$, if the upstream gradient is $\frac{\partial \mathcal{L}}{\partial y} = 3$ and $x=4$, compute the gradient $\frac{\partial \mathcal{L}}{\partial x}$.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 83A: Reverse-Mode Automatic Differentiation and Wengert Lists}
+
+\subsection*{Concept}
+Calculating derivatives of neural networks algebraically (Symbolic Differentiation) is computationally impractical for models with billions of parameters. Using approximations (Numerical Differentiation, e.g. $\frac{f(x+h) - f(x)}{h}$) is slow and numerically unstable due to floating-point truncation errors. Modern deep learning libraries (like PyTorch, Jax, and TensorFlow) solve this using **Automatic Differentiation (Autodiff)**.
+
+Autodiff decomposes a mathematical function into a sequence of primitive operations. This sequence is recorded as a computational graph, commonly represented as a **Wengert List (evaluation tape)**.
+In **Reverse-Mode Autodiff** (the computational engine of backpropagation), gradients are propagated from the output node back to the input nodes:
+\begin{enumerate}
+    \item **Forward Pass:** Compute and record intermediate values $v_i$ on the tape.
+    \item **Backward Pass:** Propagate **adjoints** $\bar{v}_i = \frac{\partial \mathcal{L}}{\partial v_i}$ in reverse order, using the local derivatives of each primitive step:
+    \begin{equation}
+    \bar{v}_{\text{parent}} \leftarrow \bar{v}_{\text{parent}} + \bar{v}_{\text{child}} \cdot \frac{\partial v_{\text{child}}}{\partial v_{\text{parent}}}
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Why It Matters}
+This exercise traces the exact logic executed under the hood by PyTorch's \texttt{Autograd} engine when executing \texttt{loss.backward()}. It shows why reverse-mode is highly efficient: it calculates gradients with respect to *all* inputs in a single backward pass.
+
+\subsection*{Solved Step-by-Step Example}
+Trace the forward and backward automatic differentiation passes for:
+\begin{equation*}
+f(x, y) = \ln(x \cdot y) + x^2
+\end{equation*}
+evaluated at inputs $x = 2.0$, $y = 3.0$.
+\begin{enumerate}
+    \item **Forward Pass (Building the Wengert List / Tape):**
+    \begin{itemize}
+        \item $v_1 = x = 2.0$
+        \item $v_2 = y = 3.0$
+        \item $v_3 = v_1 \cdot v_2 = 6.0$
+        \item $v_4 = \ln(v_3) = \ln(6) \approx 1.7918$
+        \item $v_5 = v_1^2 = 4.0$
+        \item $v_6 = v_4 + v_5 \approx 5.7918$ (Output node $f$)
+    \end{itemize}
+    \item **Backward Pass (Adjoint Propagation):**
+    Initialize all adjoints $\bar{v}_i = 0$, except output node $\bar{v}_6 = 1.0$.
+    \begin{itemize}
+        \item **For $v_6 = v_4 + v_5$:**
+        \begin{itemize}
+            \item $\bar{v}_4 \leftarrow \bar{v}_4 + \bar{v}_6 \cdot \frac{\partial v_6}{\partial v_4} = 0 + 1.0 \cdot 1.0 = 1.0$
+            \item $\bar{v}_5 \leftarrow \bar{v}_5 + \bar{v}_6 \cdot \frac{\partial v_6}{\partial v_5} = 0 + 1.0 \cdot 1.0 = 1.0$
+        \end{itemize}
+        \item **For $v_5 = v_1^2$:**
+        \begin{itemize}
+            \item $\bar{v}_1 \leftarrow \bar{v}_1 + \bar{v}_5 \cdot \frac{\partial v_5}{\partial v_1} = 0 + 1.0 \cdot (2 v_1) = 0 + 1.0 \cdot 4.0 = 4.0$
+        \end{itemize}
+        \item **For $v_4 = \ln(v_3)$:**
+        \begin{itemize}
+            \item $\bar{v}_3 \leftarrow \bar{v}_3 + \bar{v}_4 \cdot \frac{\partial v_4}{\partial v_3} = 0 + 1.0 \cdot \left( \frac{1}{v_3} \right) = 0 + 1.0 \cdot \left( \frac{1}{6} \right) \approx 0.1667$
+        \end{itemize}
+        \item **For $v_3 = v_1 \cdot v_2$:**
+        \begin{itemize}
+            \item $\bar{v}_1 \leftarrow \bar{v}_1 + \bar{v}_3 \cdot \frac{\partial v_3}{\partial v_1} = 4.0 + 0.1667 \cdot v_2 = 4.0 + 0.1667 \cdot 3.0 = 4.5$
+            \item $\bar{v}_2 \leftarrow \bar{v}_2 + \bar{v}_3 \cdot \frac{\partial v_3}{\partial v_2} = 0 + 0.1667 \cdot v_1 = 0 + 0.1667 \cdot 2.0 \approx 0.3333$
+        \end{itemize}
+    \end{itemize}
+    The final input gradients are $\frac{\partial f}{\partial x} = \bar{v}_1 = 4.5$ and $\frac{\partial f}{\partial y} = \bar{v}_2 \approx 0.3333$.
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Let $f(x, y) = \exp(x \cdot y) + y^2$. Construct the forward Wengert list (tape) for $x = 1.0$ and $y = 2.0$.
+    \item Using the tape from Question 1, trace the backward pass step-by-step to compute the adjoints of the inputs, $\frac{\partial f}{\partial x}$ and $\frac{\partial f}{\partial y}$. Let $\exp(2) \approx 7.389$.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 84: 1-Step MLP Gradient Descent Update}
+
+\subsection*{Solved Step-by-Step Example}
+Let us trace the forward and backward pass of a single-neuron network with weight $w$, input $x$, target $y_{\text{target}}$, and Mean Squared Error loss:
+\begin{equation*}
+\hat{y} = x \cdot w, \quad \mathcal{L} = \frac{1}{2}(\hat{y} - y_{\text{target}})^2
+\end{equation*}
+Let input $x=2.0$, target $y_{\text{target}}=3.0$, initial weight $w=1.0$, and learning rate $\eta=0.1$.
+\begin{enumerate}
+    \item \textbf{Forward Pass:}
+    \begin{itemize}
+        \item Compute output: $\hat{y} = x \cdot w = 2.0 \times 1.0 = 2.0$.
+        \item Compute loss: $\mathcal{L} = \frac{1}{2}(2.0 - 3.0)^2 = 0.5$.
+    \end{itemize}
+    \item \textbf{Backward Pass:}
+    \begin{itemize}
+        \item Upstream gradient at loss node: $\frac{\partial \mathcal{L}}{\partial \hat{y}} = \hat{y} - y_{\text{target}} = 2.0 - 3.0 = -1.0$.
+        \item Local derivative of output node: $\frac{\partial \hat{y}}{\partial w} = x = 2.0$.
+        \item Parameter gradient: $\frac{\partial \mathcal{L}}{\partial w} = \frac{\partial \mathcal{L}}{\partial \hat{y}} \cdot \frac{\partial \hat{y}}{\partial w} = -1.0 \times 2.0 = -2.0$.
+    \end{itemize}
+    \item \textbf{Parameter Update:}
+    \begin{equation}
+    w \leftarrow w - \eta \frac{\partial \mathcal{L}}{\partial w} = 1.0 - (0.1 \times -2.0) = 1.0 + 0.2 = 1.2
+    \end{equation}
+    Notice that the weight increases, which will make the next output $\hat{y} = 2.0 \times 1.2 = 2.4$ closer to the target $3.0$.
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Run the second training step forward and backward starting with the updated weight $w=1.2$, using the same input $x=2.0$ and target $y_{\text{target}}=3.0$. Calculate the new loss and updated weight.
+    \item What would happen if the learning rate $\eta$ were set to a very large value like $1.0$? Compute the updated weight to show why this causes divergence.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 84A: Gradient Clipping by Norm}
+
+\subsection*{Concept}
+During backpropagation, gradients can become extremely large, causing parameters to take massive steps that destabilize training (the "exploding gradient" problem). To prevent this, we clip the gradient vector $g$ to a maximum threshold $c$.
+If the L2 norm of the gradient vector $\|g\|_2$ exceeds the threshold $c$, we scale the gradient vector down:
+\begin{equation}
+g_{\text{clipped}} = g \cdot \frac{c}{\|g\|_2}, \quad \text{where } \|g\|_2 = \sqrt{\sum_i g_i^2}
+\end{equation}
+If $\|g\|_2 \le c$, the gradient is left unchanged.
+
+\subsection*{Why It Matters}
+Gradient clipping is a standard safeguard used when training recurrent models or deep transformers (like GPT architectures) to prevent training runs from collapsing due to sudden numerical spikes.
+
+\subsection*{Solved Step-by-Step Example}
+Given gradient vector $g = [3.0, 4.0]$ and clipping threshold $c = 2.5$.
+Let us calculate the clipped gradient:
+\begin{enumerate}
+    \item **Calculate the L2 norm of the gradient vector $\|g\|_2$:**
+    \begin{equation*}
+    \|g\|_2 = \sqrt{3.0^2 + 4.0^2} = \sqrt{9.0 + 16.0} = \sqrt{25.0} = 5.0
+    \end{equation*}
+    \item **Check threshold condition:**
+    Since the norm $\|g\|_2 = 5.0$ is greater than the threshold $c = 2.5$, clipping is triggered.
+    \item **Compute the clipped gradient:**
+    \begin{equation}
+    g_{\text{clipped}} = [3.0, 4.0] \times \frac{2.5}{5.0} = [3.0, 4.0] \times 0.5 = [1.5, 2.0]
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given gradient vector $g = [-6.0, 8.0]$ and clipping threshold $c = 5.0$, compute the clipped gradient vector $g_{\text{clipped}}$ step-by-step.
+    \item If the gradient vector is $g = [1.0, 2.0]$ and the clipping threshold is $c = 3.0$, is clipping triggered? Compute the final gradient.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 84B: SGD with Weight Decay Regularization}
+
+\subsection*{Concept}
+Weight decay (or L2 regularization) is an optimization constraint that penalizes large parameter values. It prevents overfitting by adding a penalty proportional to the squared magnitude of the weights to the loss function:
+\begin{equation}
+\mathcal{L}_{\text{reg}} = \mathcal{L} + \frac{\lambda}{2} \|W\|_2^2
+\end{equation}
+When performing gradient descent, the gradient of the regularized loss with respect to weight vector $W$ is:
+\begin{equation}
+g_{\text{reg}} = g + \lambda W, \quad \text{where } g = \frac{\partial \mathcal{L}}{\partial W}
+\end{equation}
+The parameter update step becomes:
+\begin{equation}
+W \leftarrow W - \eta (g + \lambda W) = W(1 - \eta \lambda) - \eta g
+\end{equation}
+where $\lambda$ is the weight decay factor, and $\eta$ is the learning rate. The term $(1 - \eta \lambda)$ shrinks the existing weights slightly before applying the gradient step, forcing the weights toward zero.
+
+\subsection*{Why It Matters}
+Without weight decay, model weights can grow arbitrarily large during training, making the model highly sensitive to input noise and prone to overfitting. Weight decay shrinks the parameter norm, encouraging simpler, more generalizable features.
+
+\subsection*{Solved Step-by-Step Example}
+Given weight vector $W = [1.5, -2.0]$ and gradient vector $g = [0.4, -0.6]$.
+Let learning rate $\eta = 0.1$, and weight decay factor $\lambda = 0.2$.
+Compare standard SGD vs. SGD with Weight Decay:
+\begin{enumerate}
+    \item **Standard SGD Update (no decay):**
+    \begin{itemize}
+        \item $W_{\text{SGD}}[0] = 1.5 - 0.1 \times 0.4 = 1.46$
+        \item $W_{\text{SGD}}[1] = -2.0 - 0.1 \times (-0.6) = -1.94$
+        \item Norm: $\|W_{\text{SGD}}\|_2 = \sqrt{1.46^2 + (-1.94)^2} \approx \sqrt{2.1316 + 3.7636} = \sqrt{5.8952} \approx 2.428$
+    \end{itemize}
+    \item **SGD with Weight Decay:**
+    \begin{itemize}
+        \item Decay coefficient: $(1 - \eta \lambda) = 1 - (0.1 \times 0.2) = 0.98$.
+        \item $W_{\text{decay}}[0] = 1.5 \times 0.98 - 0.1 \times 0.4 = 1.47 - 0.04 = 1.43$
+        \item $W_{\text{decay}}[1] = -2.0 \times 0.98 - 0.1 \times (-0.6) = -1.96 + 0.06 = -1.90$
+        \item Norm: $\|W_{\text{decay}}\|_2 = \sqrt{1.43^2 + (-1.90)^2} = \sqrt{2.0449 + 3.6100} = \sqrt{5.6549} \approx 2.378$
+    \end{itemize}
+\end{enumerate}
+Comparing the results, the weight decay step has shrunk the norm of the parameters from $2.428$ to $2.378$.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Suppose the weight vector is $W = [1.0, 1.0]$, gradient is $g = [0.5, 0.5]$, learning rate is $\eta = 0.2$, and weight decay factor is $\lambda = 0.5$. Calculate the updated weight vector $W_{\text{decay}}$ and its L2 norm step-by-step.
+    \item Explain the difference between L2 regularization in standard gradient descent (decaying weights during the gradient step) and AdamW (decoupling decay from the moving average states).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 84C: Tracing a Vanishing Gradient by Hand}
+
+\subsection*{Concept}
+In deep feed-forward neural networks without skip connections, gradients must backpropagate through a long sequence of layers. At each layer, the upstream gradient is multiplied by the local derivative of that layer's weights. For a linear network of $L$ layers where $y_i = w_i y_{i-1}$, the gradient of the loss with respect to the first layer's weight $w_1$ is:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial w_1} = \frac{\partial \mathcal{L}}{\partial y_L} \left( \prod_{i=2}^L w_i \right) x
+\end{equation}
+If all weights are initialized to small values (e.g. $\|w_i\| < 1.0$), this product of decimals shrinks exponentially to zero as depth $L$ increases, preventing early layers from updating. This is the **Vanishing Gradient** problem.
+
+If we add **Residual Skip Connections** ($y_i = w_i y_{i-1} + y_{i-1}$), the local derivative becomes $\frac{\partial y_i}{\partial y_{i-1}} = w_i + 1$. The backpropagation step is then:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial w_1} = \frac{\partial \mathcal{L}}{\partial y_L} \left( \prod_{i=2}^L (w_i + 1) \right) x
+\end{equation}
+Because we add $1.0$ at each step, the product remains stable or even grows, preventing decay and letting gradients reach the first layer.
+
+\subsection*{Why It Matters}
+This mathematical contrast shows why deep learning architectures like LLaMA, GPT, and ResNet are trainable. Skip connections prevent gradients from decaying to zero across dozens of stacked layers.
+
+\subsection*{Intuition Check: The Real-World Causes of Vanishing Gradients}
+In production LLMs (like Llama or GPT), vanishing gradients are caused by three specific mathematical properties of deep architectures:
+\begin{enumerate}
+    \item \textbf{Variance-Preserving Weight Initialization:} To prevent network activations from exploding to infinity at step 1, weights are initialized with a standard deviation of $\sigma = \sqrt{2 / d_{\text{in}}}$ (He initialization) or $\sigma = 1 / \sqrt{d_{\text{in}}}$ (Xavier initialization). For an embedding dimension $d=4096$, the weights are initialized around $\sigma \approx 0.015$. Because these weights are far smaller than $1.0$, multiplying them repeatedly back through 80+ layers causes the gradient to vanish exponentially.
+    \item \textbf{Softmax and Activation Saturation:} Non-linear activation functions (like Sigmoid or Tanh) and attention operators (Softmax) flatten out when inputs are large. The local derivative of Sigmoid is $\sigma(x)(1 - \sigma(x))$, and for Softmax is $s_i(\delta_{ij} - s_j)$. When these functions saturate (outputs close to $1.0$ or $0.0$), their derivatives collapse to exactly $0.0$, multiplying and killing the incoming gradient.
+    \item \textbf{LayerNorm Placement (Post-LN):} In early Transformers, LayerNorm was applied *after* the residual add: $x_{l} = \text{LN}(x_{l-1} + f(x_{l-1}))$. Mathematically, this scales the gradient of the input layer down by a factor that grows linearly with the depth of the model ($O(1/D)$). This causes the gradient of early layers to vanish, forcing modern LLMs to switch to **Pre-LN** ($x_l = x_{l-1} + f(\text{LN}(x_{l-1}))$), which preserves a constant gradient scale.
+\end{enumerate}
+
+\subsection*{Solved Step-by-Step Example}
+Consider a 3-layer linear network with no skip connections:
+\begin{equation*}
+y_1 = w_1 x, \quad y_2 = w_2 y_1, \quad y_3 = w_3 y_2, \dots, \mathcal{L} = \frac{1}{2}(y_3 - y_{\text{target}})^2
+\end{equation*}
+Let input $x = 1.0$, target $y_{\text{target}} = 1.0$, and initial weights $w_1 = w_2 = w_3 = 0.5$.
+\begin{enumerate}
+    \item **Forward Pass:**
+    \begin{itemize}
+        \item $y_1 = w_1 x = 0.5 \times 1.0 = 0.5$
+        \item $y_2 = w_2 y_1 = 0.5 \times 0.5 = 0.25$
+        \item $y_3 = w_3 y_2 = 0.5 \times 0.25 = 0.125$
+        \item Loss upstream gradient: $\frac{\partial \mathcal{L}}{\partial y_3} = y_3 - y_{\text{target}} = 0.125 - 1.0 = -0.875$.
+    \end{itemize}
+    \item **Calculate Gradients for $w_3$ and $w_1$:**
+    \begin{itemize}
+        \item First layer gradient:
+        \begin{equation}
+        \frac{\partial \mathcal{L}}{\partial w_1} = \frac{\partial \mathcal{L}}{\partial y_3} \cdot w_3 \cdot w_2 \cdot x = -0.875 \times 0.5 \times 0.5 \times 1.0 = -0.21875
+        \end{equation}
+        Notice that the gradient at $w_1$ has been scaled down by $w_3 \times w_2 = 0.25$.
+    \end{itemize}
+    \item **Asymptotic Decay Analysis:**
+    If the network had $L=20$ layers with weights $w_i = 0.5$, the first layer gradient would be multiplied by:
+    \begin{equation}
+    \prod_{i=2}^{20} 0.5 = 0.5^{19} \approx 0.0000019
+    \end{equation}
+    This scales the gradient down to virtually zero, causing the vanishing gradient phenomenon.
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Suppose we add residual connections to our 3-layer network: $y_1 = w_1 x + x$, $y_2 = w_2 y_1 + y_1$, $y_3 = w_3 y_2 + y_2$. Using the same inputs and initial weights $w_i = 0.5$, compute the output $y_3$ and the first layer weight gradient $\frac{\partial \mathcal{L}}{\partial w_1}$. Let $y_{\text{target}} = 1.0$.
+    \item If $L=20$ and all $w_i = 0.5$, what is the gradient multiplier term $\prod_{i=2}^{20} (w_i + 1)$ with residual connections? Contrast this with the non-residual term.
+\end{enumerate}
+
+\newpage
+

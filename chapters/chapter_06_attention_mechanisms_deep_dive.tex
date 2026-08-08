@@ -1,0 +1,523 @@
+\chapter{Attention Mechanisms Deep Dive}
+
+This chapter details the dynamic routing mechanics that allow transformers to contextually weigh connections between tokens.
+
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85, every node/.style={transform shape, font=\small}]
+    \tikzset{
+        matrixnode/.style={draw, thick, fill=blue!10, minimum width=1.2cm, minimum height=1.8cm, align=center},
+        weightnode/.style={draw, thick, fill=gray!20, minimum width=1.0cm, minimum height=1.2cm, align=center},
+        opnode/.style={draw, circle, fill=orange!20, minimum size=0.8cm, align=center},
+        boxnode/.style={draw, rounded corners, thick, fill=green!10, minimum width=1.5cm, minimum height=0.8cm, align=center}
+    }
+
+    % Nodes
+    \node[matrixnode] (X) at (0,0) {Input $X$\\$(L \times d)$};
+    
+    \node[weightnode] (WQ) at (2.5, 1.8) {$W_Q$\\$(d \times d_k)$};
+    \node[weightnode] (WK) at (2.5, 0.0) {$W_K$\\$(d \times d_k)$};
+    \node[weightnode] (WV) at (2.5,-1.8) {$W_V$\\$(d \times d_v)$};
+    
+    \node[boxnode, fill=orange!15] (Q) at (5.0, 1.8) {Query $Q$\\$(L \times d_k)$};
+    \node[boxnode, fill=purple!15] (K) at (5.0, 0.0) {Key $K$\\$(L \times d_k)$};
+    \node[boxnode, fill=green!15] (V) at (5.0,-1.8) {Value $V$\\$(L \times d_v)$};
+    
+    \node[opnode] (mult1) at (7.8, 0.9) {$\otimes$};
+    \node[boxnode, fill=red!10, minimum height=1.2cm] (scores) at (10.0, 0.9) {Raw Scores\\$Q K^T$ ($L \times L$)};
+    \node[boxnode, fill=red!15] (softmax) at (10.0, -0.6) {Softmax\\$A$ ($L \times L$)};
+    \node[opnode] (mult2) at (12.2, -0.6) {$\otimes$};
+    \node[boxnode, fill=blue!15, minimum height=1.2cm] (out) at (14.2, -0.6) {Output $O$\\$(L \times d_v)$};
+
+    % Connections
+    \draw[-latex, thick] (X.east) -- ++(0.5,0) |- (WQ.west);
+    \draw[-latex, thick] (X.east) -- (WK.west);
+    \draw[-latex, thick] (X.east) -- ++(0.5,0) |- (WV.west);
+    
+    \draw[-latex, thick] (WQ.east) -- (Q.west);
+    \draw[-latex, thick] (WK.east) -- (K.west);
+    \draw[-latex, thick] (WV.east) -- (V.west);
+    
+    \draw[-latex, thick] (Q.east) -- ++(0.5,0) |- (mult1.west);
+    \draw[-latex, thick] (K.east) -- ++(0.5,0) |- (mult1.west);
+    
+    \draw[-latex, thick] (mult1.east) -- (scores.west);
+    \draw[-latex, thick] (scores.south) -- (softmax.north) node[midway, right] {$/\sqrt{d_k}$};
+    
+    \draw[-latex, thick] (softmax.east) -- (mult2.west);
+    \draw[-latex, thick] (V.east) -- ++(0.5,0) |- (mult2.west);
+    \draw[-latex, thick] (mult2.east) -- (out.west);
+\end{tikzpicture}
+\caption{Scaled Dot-Product Attention Flow (Chapter 6)}
+\label{fig:attention_flow}
+\end{figure}
+
+\section*{System Landscape: How Attention Fits Into the Transformer Pipeline}
+Self-attention is the dynamic communication engine of the Transformer. While linear layers transform token representations individually (channel mixing), attention allows tokens to exchange information across the sequence (token mixing). 
+Figure 6.1 illustrates the structural pipeline:
+\begin{enumerate}
+    \item We take the sequence matrix $X \in \mathbb{R}^{L \times d}$ and project it using three weight matrices $W_Q, W_K, W_V \in \mathbb{R}^{d \times d_{\text{attn}}}$ to generate Queries ($Q$), Keys ($K$), and Values ($V$).
+    \item We perform query-key dot-product matching ($Q K^T$), scale the scores by $1/\sqrt{d_k}$ to stabilize gradients, and apply Softmax to compute the attention weights $A \in \mathbb{R}^{L \times L}$.
+    \item We multiply the attention weights by the value matrix ($A \cdot V$) to compute the final routing outputs $O \in \mathbb{R}^{L \times d_{\text{attn}}}$.
+\end{enumerate}
+
+\subsection*{Architectural Curiosities \& Design "Why"}
+\begin{itemize}
+    \item \textbf{Why do Query and Key dimensions ($d_k$) have to match, but Value dimension ($d_v$) can differ?}
+    Query vectors act as questions and key vectors act as index tags. To compute matching compatibility using a dot product, they must lie in the same vector space, meaning their dimensions must match ($q_i \cdot k_j^T$ requires identical dimensions). Value vectors contain the actual semantic content retrieved once a match is found; their size $d_v$ can be arbitrary, as they are simply aggregated using the attention weights.
+    \item \textbf{Why use multiple Attention Heads (Multi-Head Attention)?}
+    A single attention head can only attend to a single token at a time (due to the Softmax function concentrating probability mass on the maximum score). By dividing the embedding dimension $d$ into $H$ heads, the model can attend to $H$ different tokens simultaneously in parallel (e.g. tracking both subject-verb agreement and spatial references).
+\end{itemize}
+
+\subsection*{Black Box Pathology: When Attention Fails}
+Without proper attention scaling, the black box suffers from **Softmax Saturation**. If query and key vectors are large, their dot products grow, pushing the inputs to the Softmax function into regions where the gradient is virtually zero. This causes backpropagation to fail during training, freezing the attention weights. The scaling factor $1/\sqrt{d_k}$ divides the variance of the dot product back to $1.0$, preventing saturation.
+
+\subsection*{System Assembly Step: From Math to Code}
+The math in this chapter maps directly to the standard attention module in production code:
+\begin{itemize}
+    \item $Q, K, V$ projections correspond to linear transformations: \texttt{q, k, v = self.c\_attn(x).split(self.n\_embd, dim=2)} in nanoGPT's \texttt{CausalSelfAttention} module.
+    \item The Softmax and value scaling corresponds to the core tensor operations: \texttt{y = F.scaled\_dot\_product\_attention(q, k, v, is\_causal=True)} in PyTorch's native inference libraries.
+\end{itemize}
+
+\section{Exercise 8: Visual Query-Key Vector Multiplication}
+
+\subsection*{Concept}
+In self-attention, we project our tokens into query vectors ($q$) and key vectors ($k$). The raw matching score is the dot product of $q$ and $k$, which can be computed in parallel by multiplying the Query vector by the transposed Key matrix.
+
+\subsection*{Why It Matters}
+This operation computes alignment scores across the sequence. Visualizing it as a grid helps trace how weights propagate across token positions.
+
+\subsection*{Solved Step-by-Step Example}
+Let $Q = [1, 2, 0]$ (shape $1 \times 3$) and Key matrix $K$:
+\begin{equation*}
+K = \begin{bmatrix} 2 & 1 & 0 \\ 1 & 2 & 1 \\ 0 & 1 & 2 \end{bmatrix}
+\end{equation*}
+Calculate $Q K^T$:
+\begin{enumerate}
+    \item Output Cell 0: $(1 \cdot 2) + (2 \cdot 1) + (0 \cdot 0) = 4$.
+    \item Output Cell 1: $(1 \cdot 1) + (2 \cdot 2) + (0 \cdot 1) = 5$.
+    \item Output Cell 2: $(1 \cdot 0) + (2 \cdot 1) + (0 \cdot 2) = 2$.
+\end{enumerate}
+Output vector $Q K^T = [4, 5, 2]$.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the product if the Query is changed to $Q = [0, 1, 1]$.
+    \item Write the dimensions of the result if $Q \in \mathbb{R}^{2 \times 3}$ and $K \in \mathbb{R}^{3 \times 3}$.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 9: Query, Key, and Value Projections}
+
+\subsection*{Concept}
+Given a sequence representation matrix $X \in \mathbb{R}^{L \times d}$, we project it into Query ($Q$), Key ($K$), and Value ($V$) representations using learned weight matrices:
+\begin{equation}
+Q = X W_Q, \quad K = X W_K, \quad V = X W_V
+\end{equation}
+
+\subsection*{Why It Matters}
+Projections map static token embeddings into dynamic semantic roles, letting the attention layer decide what information each token is seeking ($Q$), what content it holds ($K$), and what values it emits ($V$).
+
+\subsection*{Solved Step-by-Step Example}
+Let sequence length $L = 2$ and dimension $d = 2$.
+\begin{equation*}
+X = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}
+\end{equation*}
+Weight matrices:
+\begin{equation*}
+W_Q = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}, \quad W_K = \begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix}, \quad W_V = \begin{bmatrix} 2 & 1 \\ 0 & 2 \end{bmatrix}
+\end{equation*}
+Compute projections:
+\begin{enumerate}
+    \item $Q = X W_Q = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix} \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix} = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}$
+    \item $K = X W_K = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix} \begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix} = \begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix}$
+    \item $V = X W_V = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix} \begin{bmatrix} 2 & 1 \\ 0 & 2 \end{bmatrix} = \begin{bmatrix} 2 & 1 \\ 0 & 2 \end{bmatrix}$
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Calculate $Q$, $K$, and $V$ if $X = \begin{bmatrix} 1 & 1 \\ 0 & 1 \end{bmatrix}$.
+    \item What are the dimensions of $Q, K, V$ if $X \in \mathbb{R}^{L \times d}$ and $W_Q \in \mathbb{R}^{d \times d_{head}}$?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 10: Scaled Dot-Product Attention with Softmax}
+
+\subsection*{Concept}
+The attention weight matrix $A$ measures similarity between queries and keys. Dividing by the scaling factor $\sqrt{d_k}$ prevents gradients from vanishing:
+\begin{equation}
+A = \text{Softmax}\left( \frac{Q K^T}{\sqrt{d_k}} \right)
+\end{equation}
+
+\subsection*{Why It Matters}
+Without the scaling factor, the dot products for large head dimensions ($d_k \ge 64$) would grow extremely large, pushing the Softmax function into saturated regions where gradients are zero.
+
+\textbf{Mathematical Proof:} If the components of query $q \in \mathbb{R}^{d_k}$ and key $k \in \mathbb{R}^{d_k}$ are independent random variables with mean 0 and variance 1, the dot product $q \cdot k = \sum_{i=1}^{d_k} q_i k_i$ has a mean of 0 and a variance of:
+\begin{equation}
+\text{Var}(q \cdot k) = \sum_{i=1}^{d_k} \text{Var}(q_i k_i) = \sum_{i=1}^{d_k} \left[ \mathbb{E}(q_i^2)\mathbb{E}(k_i^2) - (\mathbb{E}(q_i)\mathbb{E}(k_i))^2 \right] = \sum_{i=1}^{d_k} (1 \cdot 1 - 0) = d_k
+\end{equation}
+Thus, the standard deviation of the dot product is $\sqrt{d_k}$. Dividing by $\sqrt{d_k}$ scales the standard deviation of the attention logits back to 1.0, preserving the soft shape of the Softmax distribution and preventing vanishing gradients during backpropagation.
+
+\subsection*{Intuition Check}
+Why do we scale the dot products? Think of Softmax as a standardizer. If we feed it small, distinct inputs (like $[1, 2]$), the output probabilities are balanced (e.g., $27\%$ and $73\%$). However, if the inputs grow very large (like $[100, 200]$), the larger number completely dominates the sum of exponentials, forcing the output probabilities to $0\%$ and $100\%$. At those extreme flat regions of the Softmax curve, the slope (derivative) is practically zero. No gradient flows back, and the network stops learning. Dividing the dot product by $\sqrt{d_k}$ squashes the values back down to a range where the Softmax curve is steep and responsive.
+
+\subsection*{Solved Step-by-Step Example}
+Let $Q = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}$ and $K = \begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix}$ (from Exercise 9). Head dimension $d_k = 2$.
+\begin{enumerate}
+    \item Compute $Q K^T$:
+    \begin{equation*}
+    Q K^T = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix} \begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix} = \begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix}
+    \end{equation*}
+    \item Scale by $\frac{1}{\sqrt{2}} \approx 0.707$:
+    \begin{equation*}
+    S_{\text{scaled}} \approx \begin{bmatrix} 0.0 & 0.707 \\ 0.707 & 0.0 \end{bmatrix}
+    \end{equation*}
+    \item Apply Row 0 Softmax ($[0, 0.707]$):
+    \begin{itemize}
+        \item Exponentials: $[e^0, e^{0.707}] = [1.0, 2.028]$. Sum = $3.028$.
+        \item Probabilities: $[1/3.028, 2.028/3.028] \approx [0.330, 0.670]$.
+    \end{itemize}
+    \item Apply Row 1 Softmax ($[0.707, 0.0]$):
+    \begin{itemize}
+        \item Exponentials: $[e^{0.707}, e^0] = [2.028, 1.0]$. Sum = $3.028$.
+        \item Probabilities: $[2.028/3.028, 1/3.028] \approx [0.670, 0.330]$.
+    \end{itemize}
+\end{enumerate}
+The resulting attention weight matrix is:
+\begin{equation}
+A \approx \begin{bmatrix} 0.330 & 0.670 \\ 0.670 & 0.330 \end{bmatrix}
+\end{equation}
+
+\subsection*{Real-World Bridge: Logits to Probabilities}
+In real LLMs, the unnormalized attention scores are passed through Softmax to produce a probability distribution across the entire vocabulary (usually 32,000 to 100,000 tokens). If the model outputs logits without Softmax, we would have raw, arbitrary real numbers. Softmax normalizes these into a clean probability distribution summing to 1.0. The decoding algorithm (like Temperature or Top-p) then rolls a virtual die based on these probabilities to select the next word. Without this mapping, the model could not choose words probabilistically.
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the attention weight matrix if $d_k = 4$ and $Q K^T = \begin{bmatrix} 2 & 2 \\ 2 & 2 \end{bmatrix}$.
+    \item What is the value of $A$ if the scale factor is set to 1?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 10A: Online/Incremental Softmax (The Math of FlashAttention)}
+
+\subsection*{Concept}
+Standard Softmax requires calculating the sum of exponentials over the entire input row vector before normalizing:
+\begin{equation}
+\text{Softmax}(x)_i = \frac{e^{x_i - m}}{\sum_{j=1}^N e^{x_j - m}}, \quad \text{where } m = \max_{j} x_j
+\end{equation}
+(where $m$ is subtracted to prevent numerical overflow).
+In hardware engines like GPUs, the input sequence length $N$ is too large to load into fast local memory (SRAM) at once, forcing repeated slow writes of intermediate outputs to global memory (VRAM). 
+
+FlashAttention solves this memory bottleneck by tiling the input row into smaller blocks, computing Softmax incrementally. For any row split into two blocks $X^{(1)}$ and $X^{(2)}$:
+\begin{enumerate}
+    \item **For Block 1:** Compute the local maximum $m^{(1)}$ and local sum $d^{(1)}$:
+    \begin{equation}
+    m^{(1)} = \max_{i} X^{(1)}_i, \quad d^{(1)} = \sum_{i} e^{X^{(1)}_i - m^{(1)}}
+    \end{equation}
+    \item **For Block 2:** Compute the local maximum $m^{(2)}$ and local sum $d^{(2)}$:
+    \begin{equation}
+    m^{(2)} = \max_{i} X^{(2)}_i, \quad d^{(2)} = \sum_{i} e^{X^{(2)}_i - m^{(2)}}
+    \end{equation}
+    \item **Merge/Update Step:** Calculate the global maximum and rescaled denominator sum:
+    \begin{equation}
+    m^{\text{new}} = \max(m^{(1)}, m^{(2)})
+    \end{equation}
+    \begin{equation}
+    d^{\text{new}} = d^{(1)} \cdot e^{m^{(1)} - m^{\text{new}}} + d^{(2)} \cdot e^{m^{(2)} - m^{\text{new}}}
+    \end{equation}
+\end{enumerate}
+The final globally normalized Softmax values for any element $X^{(1)}_i$ are then:
+\begin{equation}
+\text{Softmax}(X)_i = \frac{e^{X^{(1)}_i - m^{\text{new}}}}{d^{\text{new}}}
+\end{equation}
+
+\subsection*{Why It Matters}
+Online Softmax allows the GPU to compute attention row normalization incrementally without ever storing the full $N \times N$ attention score matrix in VRAM, turning memory complexity from $O(N^2)$ to $O(N)$ and unlocking a 2x-4x speedup.
+
+\subsection*{Solved Step-by-Step Example}
+Let row input vector $X = [1.0, 2.0, 4.0, 3.0]$. We split it into two tiles: $X^{(1)} = [1.0, 2.0]$ and $X^{(2)} = [4.0, 3.0]$.
+Compute standard and online softmax to verify they match:
+\begin{enumerate}
+    \item **Standard Softmax (full vector):**
+    \begin{itemize}
+        \item Global maximum: $m = 4.0$.
+        \item Exponentials ($e^{x_i - 4}$): $[e^{-3}, e^{-2}, e^0, e^{-1}] \approx [0.0498, 0.1353, 1.0000, 0.3679]$. Sum $d = 1.5530$.
+        \item Softmax: $[0.0498, 0.1353, 1.0000, 0.3679] / 1.5530 \approx [0.0321, 0.0871, 0.6439, 0.2369]$.
+    \end{itemize}
+    \item **Online Softmax Block 1 ($X^{(1)} = [1.0, 2.0]$):**
+    \begin{itemize}
+        \item Local max: $m^{(1)} = 2.0$.
+        \item Local sum: $d^{(1)} = e^{1-2} + e^{2-2} = e^{-1} + 1.0 \approx 0.3679 + 1.0 = 1.3679$.
+    \end{itemize}
+    \item **Online Softmax Block 2 ($X^{(2)} = [4.0, 3.0]$):**
+    \begin{itemize}
+        \item Local max: $m^{(2)} = 4.0$.
+        \item Local sum: $d^{(2)} = e^{4-4} + e^{3-4} = 1.0 + e^{-1} \approx 1.0 + 0.3679 = 1.3679$.
+    \end{itemize}
+    \item **Merge Block Updates:**
+    \begin{itemize}
+        \item $m^{\text{new}} = \max(2.0, 4.0) = 4.0$.
+        \item $d^{\text{new}} = 1.3679 \cdot e^{2.0 - 4.0} + 1.3679 \cdot e^{4.0 - 4.0} = 1.3679 \cdot e^{-2} + 1.3679 \cdot 1.0 \approx 1.3679(0.1353) + 1.3679 = 0.1851 + 1.3679 = 1.5530$.
+    \end{itemize}
+    \item **Compute Final Normalized Element $X^{(1)}_0 = 1.0$:**
+    \begin{equation}
+    S_0 = \frac{e^{1.0 - 4.0}}{1.5530} = \frac{e^{-3}}{1.5530} \approx \frac{0.0498}{1.5530} \approx 0.0321
+    \end{equation}
+    This exactly matches the standard Softmax output!
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Let row input be $X = [3.0, 1.0, 2.0, 0.0]$ split into $X^{(1)} = [3.0, 1.0]$ and $X^{(2)} = [2.0, 0.0]$. Calculate $m^{(1)}, d^{(1)}, m^{(2)}, d^{(2)}$ and the merged $m^{\text{new}}, d^{\text{new}}$ step-by-step.
+    \item Compute the final normalized attention weight for the first element $X_0 = 3.0$ using the merged values.
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 11: Attention Output Aggregation}
+
+\subsection*{Concept}
+The final representation of the attention layer is formed by taking the weighted sum of Value vectors, using the calculated attention weights:
+\begin{equation}
+O = A V
+\end{equation}
+
+\subsection*{Why It Matters}
+This step completes the self-attention mechanism, generating contextualized embeddings for each token by pooling relevant features from other positions.
+
+\subsection*{Solved Step-by-Step Example}
+Using weights $A = \begin{bmatrix} 0.330 & 0.670 \\ 0.670 & 0.330 \end{bmatrix}$ (from Exercise 10) and Value matrix $V = \begin{bmatrix} 2 & 1 \\ 0 & 2 \end{bmatrix}$ (from Exercise 9):
+\begin{enumerate}
+    \item Compute $A V$:
+    \begin{equation*}
+    O = \begin{bmatrix} 0.330 & 0.670 \\ 0.670 & 0.330 \end{bmatrix} \begin{bmatrix} 2 & 1 \\ 0 & 2 \end{bmatrix}
+    \end{equation*}
+    \item Row 0 calculations:
+    \begin{itemize}
+        \item $O_{0,0} = (0.330 \cdot 2) + (0.670 \cdot 0) = 0.660$
+        \item $O_{0,1} = (0.330 \cdot 1) + (0.670 \cdot 2) = 0.330 + 1.340 = 1.670$
+    \end{itemize}
+    \item Row 1 calculations:
+    \begin{itemize}
+        \item $O_{1,0} = (0.670 \cdot 2) + (0.330 \cdot 0) = 1.340$
+        \item $O_{1,1} = (0.670 \cdot 1) + (0.330 \cdot 2) = 0.670 + 0.660 = 1.330$
+    \end{itemize}
+\end{enumerate}
+Output matrix:
+\begin{equation}
+O \approx \begin{bmatrix} 0.660 & 1.670 \\ 1.340 & 1.330 \end{bmatrix}
+\end{equation}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute $O$ if $A = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 1.0 \end{bmatrix}$ (identity attention).
+    \item If $A \in \mathbb{R}^{L \times L}$ and $V \in \mathbb{R}^{L \times d_{head}}$, what is the shape of $O$?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 12: Sparse Attention \& Causal Masking}
+
+\subsection*{Concept}
+Standard self-attention computes similarities between all pairs of tokens in a sequence, resulting in a quadratic time and memory complexity of $O(L^2)$. 
+\begin{itemize}
+    \item \textbf{Causal Masking:} Autoregressive models (like GPT) generate text token-by-token. To prevent a token at position $i$ from looking at future tokens $j > i$, we add an attention mask $M$ to the logits before applying Softmax, where $M_{i,j} = -\infty$ for $j > i$ and $0$ otherwise.
+    \item \textbf{Sliding Window (Local) Attention:} To reduce sequence length scaling limits, a token at position $i$ is only permitted to attend to tokens within a local neighborhood $|i - j| \le W$, where $W$ is the window size. This reduces complexity to $O(L \cdot W)$.
+\end{itemize}
+The scaled logits with masking are evaluated as:
+\begin{equation}
+A = \text{Softmax}\left( \frac{Q K^T}{\sqrt{d_k}} + M \right)
+\end{equation}
+
+\subsection*{Why It Matters}
+Causal masking enforces temporal ordering during training, allowing parallel processing of sequences while preserving autoregressive correctness. Sliding window attention (used in Mistral) allows models to handle longer context windows by bounding local computation.
+
+\subsection*{Solved Step-by-Step Example}
+Given a sequence length $L = 3$ and raw similarity logits:
+\begin{equation*}
+S = \begin{bmatrix} 2.0 & 1.0 & 0.0 \\ 1.0 & 2.0 & 1.0 \\ 0.0 & 1.0 & 2.0 \end{bmatrix}
+\end{equation*}
+
+\subsubsection*{Scenario A: Causal Attention Masking}
+\begin{enumerate}
+    \item **Apply Causal Mask matrix $M_{\text{causal}}$:**
+    \begin{equation*}
+    M_{\text{causal}} = \begin{bmatrix} 0 & -\infty & -\infty \\ 0 & 0 & -\infty \\ 0 & 0 & 0 \end{bmatrix}
+    \end{equation*}
+    \begin{equation*}
+    S_{\text{causal}} = S + M_{\text{causal}} = \begin{bmatrix} 2.0 & -\infty & -\infty \\ 1.0 & 2.0 & -\infty \\ 0.0 & 1.0 & 2.0 \end{bmatrix}
+    \end{equation*}
+    \item **Calculate Softmax for Row 1 ($[1.0, 2.0, -\infty]$):**
+    \begin{itemize}
+        \item Exponentials: $e^{1.0} \approx 2.7183$, $e^{2.0} \approx 7.3891$, $e^{-\infty} = 0$.
+        \item Sum of Row 1: $2.7183 + 7.3891 + 0 = 10.1074$.
+        \item Probabilities:
+        \begin{itemize}
+            \item $A_{1,0} = 2.7183 / 10.1074 \approx 0.269$
+            \item $A_{1,1} = 7.3891 / 10.1074 \approx 0.731$
+            \item $A_{1,2} = 0.0$
+        \end{itemize}
+    \end{itemize}
+\end{enumerate}
+The causal attention matrix is:
+\begin{equation}
+A_{\text{causal}} \approx \begin{bmatrix} 1.000 & 0.000 & 0.000 \\ 0.269 & 0.731 & 0.000 \\ 0.090 & 0.245 & 0.665 \end{bmatrix}
+\end{equation}
+
+\subsubsection*{Scenario B: Sliding Window Attention}
+Let window size $W = 1$ (attends only to self and immediate neighbors).
+\begin{enumerate}
+    \item **Apply Local Mask matrix $M_{\text{window}}$:**
+    \begin{equation*}
+    M_{\text{window}} = \begin{bmatrix} 0 & 0 & -\infty \\ 0 & 0 & 0 \\ -\infty & 0 & 0 \end{bmatrix}
+    \end{equation*}
+    \begin{equation*}
+    S_{\text{window}} = S + M_{\text{window}} = \begin{bmatrix} 2.0 & 1.0 & -\infty \\ 1.0 & 2.0 & 1.0 \\ -\infty & 1.0 & 2.0 \end{bmatrix}
+    \end{equation*}
+    \item **Calculate Softmax for Row 0 ($[2.0, 1.0, -\infty]$):**
+    \begin{itemize}
+        \item Exponentials: $e^{2.0} \approx 7.3891$, $e^{1.0} \approx 2.7183$, $e^{-\infty} = 0$. Sum = $10.1074$.
+        \item Probabilities: $A_{0,0} \approx 0.731$, $A_{0,1} \approx 0.269$, $A_{0,2} = 0.0$.
+    \end{itemize}
+\end{enumerate}
+The local sliding window attention matrix is:
+\begin{equation}
+A_{\text{window}} \approx \begin{bmatrix} 0.731 & 0.269 & 0.000 \\ 0.212 & 0.576 & 0.212 \\ 0.000 & 0.269 & 0.731 \end{bmatrix}
+\end{equation}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the causal attention weights for Row 2 ($[0.0, 1.0, 2.0]$) using the values in Scenario A.
+    \item Show how global attention can be integrated with local window attention to capture long-range interactions (like in BigBird).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 13: Multi-Query Attention (MQA) vs Multi-Head Attention (MHA)}
+
+\subsection*{Concept}
+Under MHA, each attention head possesses distinct Key ($K$) and Value ($V$) projections. MQA simplifies this by sharing a single $K$ and $V$ head across all Query heads. The KV Cache size for a sequence of length $L$, head dimension $d$, and query head count $H$ is:
+\begin{equation}
+\text{MHA Elements} = 2 \times H \times L \times d
+\end{equation}
+\begin{equation}
+\text{MQA Elements} = 2 \times 1 \times L \times d
+\end{equation}
+
+\subsection*{Why It Matters}
+At deployment time, storing Key-Value tensors for all layers in GPU memory (the KV Cache) is a major memory bottleneck. MQA reduces this footprint, permitting larger batch sizes.
+
+\subsection*{Solved Step-by-Step Example}
+Given $H = 8$ query heads, sequence length $L = 1000$ tokens, and head dimension $d = 128$.
+\begin{enumerate}
+    \item Calculate MHA cache size:
+    \begin{equation*}
+    \text{MHA Cache} = 2 \times 8 \times 1000 \times 128 = 2,048,000 \text{ values}
+    \end{equation*}
+    \item Calculate MQA cache size:
+    \begin{equation*}
+    \text{MQA Cache} = 2 \times 1 \times 1000 \times 128 = 256,000 \text{ values}
+    \end{equation*}
+    \item Calculate savings:
+    \begin{equation*}
+    \text{Savings} = 1 - \frac{256,000}{2,048,000} = 1 - 0.125 = 87.5\%
+    \end{equation*}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute MHA vs. MQA cache sizes if $H=16$, $L=4000$, and $d=64$.
+    \item Convert the MQA and MHA counts in the solved example above to Megabytes assuming float16 representation (2 bytes per number).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 14: Grouped-Query Attention (GQA) Groups}
+
+\subsection*{Concept}
+GQA clusters $H_Q$ query heads into $H_{KV}$ groups. All query heads within a group share a single Key and Value head:
+\begin{equation}
+\text{Group Ratio} = \frac{H_Q}{H_{KV}}
+\end{equation}
+This offers a middle ground between MHA ($H_{KV} = H_Q$) and MQA ($H_{KV} = 1$).
+
+\subsection*{Why It Matters}
+GQA (standard in Llama 3) recovers the model accuracy of MHA while retaining most of the memory and throughput benefits of MQA.
+
+\subsection*{Solved Step-by-Step Example}
+Let a model have query heads $H_Q = 8$ and Key-Value heads $H_{KV} = 2$.
+\begin{enumerate}
+    \item Compute group ratio:
+    \begin{equation*}
+    \text{Ratio} = \frac{8}{2} = 4 \text{ query heads per KV head}
+    \end{equation*}
+    \item Grouping allocation:
+    \begin{itemize}
+        \item Group 1: Query heads $[q_1, q_2, q_3, q_4]$ share Key-Value head 1 ($k_1, v_1$).
+        \item Group 2: Query heads $[q_5, q_6, q_7, q_8]$ share Key-Value head 2 ($k_2, v_2$).
+    \end{itemize}
+    \item Attention formula for head $q_6$ (located in Group 2):
+    \begin{equation}
+    a_6 = \text{Softmax}\left( \frac{q_6 k_2^T}{\sqrt{d_k}} \right)
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item If $H_Q = 32$ and $H_{KV} = 8$, how many query heads share a single KV head? Which keys are shared by query head $q_{15}$?
+    \item Calculate the GQA cache size for the parameters in Exercise 13 ($L=1000$, $d=128$, $H_{KV}=2$).
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 15: Sinusoidal Positional Encoding}
+
+\subsection*{Concept}
+Sinusoidal positional encodings are fixed vectors added to input token embeddings to represent position information in the sequence:
+\begin{align}
+PE_{(pos, 2i)} &= \sin\left(\frac{pos}{10000^{2i/d}}\right) \\
+PE_{(pos, 2i+1)} &= \cos\left(\frac{pos}{10000^{2i/d}}\right)
+\end{align}
+
+\subsection*{Why It Matters}
+Because self-attention calculations are permutation-invariant (order-independent), positional encodings are required to preserve sequence ordering.
+
+\textbf{Why Sinusoids?} If we used simple integers ($pos = 1, 2, 3 \dots$), the coordinate values would grow too large in long sequences, saturating the activations. If we normalized them to $[0, 1]$, the step size between adjacent tokens would shrink as the context window grows, preventing the model from distinguishing adjacent positions. Sinusoids create unique, bounded, high-dimensional coordinate signatures. Because of trigonometric identity expansions:
+\begin{equation*}
+\cos(\theta + \phi) = \cos(\theta)\cos(\phi) - \sin(\theta)\sin(\phi)
+\end{equation*}
+the attention mechanism can extract the \textbf{relative distance} ($pos + k$) between tokens via simple linear transformations of their absolute position coordinates.
+
+\subsection*{Solved Step-by-Step Example}
+Compute the 4-dimensional ($d=4$) positional encoding vector for position $pos = 1$.
+Useful values: $10000^{0} = 1$, $10000^{2/4} = 100$.
+Approximations: $\sin(1.0) \approx 0.841$, $\cos(1.0) \approx 0.540$, $\sin(0.01) \approx 0.010$, $\cos(0.01) \approx 1.000$.
+\begin{enumerate}
+    \item For dimension index $i=0$ (channels 0 and 1):
+    \begin{itemize}
+        \item Denominator: $10000^{0/4} = 1$.
+        \item $PE_{(1,0)} = \sin(1.0) \approx 0.841$
+        \item $PE_{(1,1)} = \cos(1.0) \approx 0.540$
+    \end{itemize}
+    \item For dimension index $i=1$ (channels 2 and 3):
+    \begin{itemize}
+        \item Denominator: $10000^{2/4} = 100$.
+        \item $PE_{(1,2)} = \sin(1/100) = \sin(0.01) \approx 0.010$
+        \item $PE_{(1,3)} = \cos(1/100) = \cos(0.01) \approx 1.000$
+    \end{itemize}
+\end{enumerate}
+The resulting positional encoding vector is:
+\begin{equation}
+PE_{(1)} \approx [0.841, 0.540, 0.010, 1.000]
+\end{equation}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Compute the positional encoding vector for $pos = 0$.
+    \item Explain why the denominator scales exponentially with the dimension channel index $i$.
+\end{enumerate}
+

@@ -1,0 +1,125 @@
+\chapter{Model Context Protocol (MCP) \& Agentic Workflows}
+
+This chapter details the protocol standard for connecting LLMs securely to local/remote resources, prompts, and execution tools.
+
+\section*{System Landscape: The Agent-Environment Loop}
+LLM agents do not operate in isolation; they run in a continuous feedback loop with their environment. The standard execution flow of an agentic loop follows these steps:
+\begin{enumerate}
+    \item \textbf{Reasoning:} The LLM processes the user prompt and the current chat history to decide on a plan.
+    \item \textbf{Tool Selection:} If the LLM determines it needs external data, it outputs a structured tool call (specifying the tool name and argument parameters).
+    \item \textbf{Execution:} The client application intercepts this tool call, transmits the request to the appropriate execution server (often standardized via the Model Context Protocol), runs the local script, and returns the output.
+    \item \textbf{Observation:} The client appends the tool's return values directly back to the LLM's chat history, starting the cycle again.
+\end{enumerate}
+
+\subsection*{Architectural Curiosities \& Design "Why"}
+\begin{itemize}
+    \item \textbf{Why use MCP instead of custom API wrappers?}
+    Before MCP, every developer wrote custom database connectors and file reading APIs for every vendor tool. This created an $M \times N$ custom integration bottleneck. MCP (Model Context Protocol) standardizes client-server interactions. Any agent (client) can instantly interact with any database or tool (server) that implements the standard protocol, reducing integrations to a scalable $M + N$ model.
+    \item \textbf{Why does MCP run on stdio or SSE instead of raw HTTP?}
+    Standard stdio (standard input/output) allows the host client to launch the tool server as a subprocess. This provides a secure sandbox, preventing the tool server from executing unverified web requests or local actions unless explicitly spawned by the client process. Server-Sent Events (SSE) provide lightweight, bidirectional streaming for remote tools.
+\end{itemize}
+
+\subsection*{Black Box Pathology: Tool Call Hallucinations \& Infinite Loops}
+\begin{itemize}
+    \item \textbf{Malformed Parameter Generation:} LLMs often output malformed arguments (e.g. missing fields or invalid format types), causing parser failures when the client attempts to read parameters.
+    \item \textbf{Infinite Execution Loops:} If a tool call fails and returns an error, the agent may hijack the error context, recreate the exact same arguments, and call the tool repeatedly, trapping the system in an expensive, high-latency infinite execution loop. Production clients resolve this by enforcing strict loop caps and formatting error messages into clear, model-readable diagnostics.
+\end{itemize}
+
+\subsection*{System Assembly Step: From Protocol to Code}
+The cost and confidence calculations mapped in this chapter correspond directly to modern agent runtime configurations:
+\begin{itemize}
+    \item The quadratic context growth calculations determine context length thresholds in orchestration engines (like LangGraph or AutoGen), indicating when to trigger message pruning or summarization.
+    \item The tool confidence Softmax routing corresponds directly to tool-calling APIs in inference runtimes, where low logits prevent the calling logic from triggering the tool execution pathway.
+\end{itemize}
+
+\section{Exercise 59: Agentic Context Accumulation and API Cost Math}
+
+\subsection*{Concept}
+LLM agents operate by repeatedly calling the model in a loop. In each turn, the entire conversation history (including past system prompts, user inputs, model calls, and tool outputs) is accumulated and re-sent to the LLM.
+Let $P$ be the size of the initial system prompt in tokens.
+In each turn $t \in \{1, \dots, K\}$, the user adds $U$ tokens, the model generates a tool call of $C$ tokens, and the tool returns $O$ tokens.
+The input tokens processed by the LLM at turn $t$ are:
+\begin{equation}
+I_t = P + (t-1)(U + C + O) + U
+\end{equation}
+The total input tokens processed across a $K$-turn execution is the sum of $I_t$ for $t=1 \dots K$:
+\begin{equation}
+T_{\text{input}} = \sum_{t=1}^K I_t = K(P + U) + \frac{K(K-1)}{2}(U + C + O)
+\end{equation}
+This arithmetic progression proves why multi-turn agent loops have **quadratic cost scaling** with respect to loop depth $K$.
+
+\subsection*{Why It Matters}
+Designing cost-effective agentic workflows requires estimating loop limits. Since SaaS API billing models charge per input token, a long-running loop that repeatedly re-sends growing execution histories can quickly drain API budgets.
+
+\subsection*{Solved Step-by-Step Example}
+Let system prompt $P = 100$, user input $U = 50$, tool call size $C = 30$, and tool output $O = 70$. The loop runs for $K=3$ turns (2 tool calls and 1 final answer).
+\begin{enumerate}
+    \item **Calculate turn-wise delta $\Delta$:**
+    \begin{equation*}
+    \Delta = U + C + O = 50 + 30 + 70 = 150 \text{ tokens}
+    \end{equation*}
+    \item **Compute input tokens for each turn:**
+    \begin{itemize}
+        \item Turn 1: $I_1 = P + U = 100 + 50 = 150$ tokens.
+        \item Turn 2: $I_2 = P + \Delta + U = 100 + 150 + 50 = 300$ tokens.
+        \item Turn 3: $I_3 = P + 2\Delta + U = 100 + 300 + 50 = 450$ tokens.
+    \end{itemize}
+    \item **Compute total input tokens processed:**
+    \begin{equation}
+    T_{\text{input}} = 150 + 300 + 450 = 900 \text{ tokens}
+    \end{equation}
+    \item **Calculate total input cost:**
+    If input pricing is \$10 per million tokens (\$0.00001 per token):
+    \begin{equation}
+    \text{Cost} = 900 \times \$0.00001 = \$0.009 \text{ (or } 0.9 \text{ cents)}
+    \end{equation}
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item If an agent runs a loop for $K = 5$ turns with $P=200, U=100, C=50, O=150$, calculate the total input tokens processed step-by-step.
+    \item Show how the input token complexity scales with the number of turns $K$. Why is this scaling a major concern for long-running agent workflows?
+\end{enumerate}
+
+\newpage
+
+\section{Exercise 60: Agentic Tool Selection via Probability Vectors}
+
+\subsection*{Concept}
+An agent selects a tool by computing a probability distribution over $N$ available tools using Softmax. Let the raw match logits for three tools (e.g., \texttt{read\_file}, \texttt{web\_search}, \texttt{calculate}) be $z = [z_1, z_2, z_3]$. The agent routes the query to the tool with the highest probability if it exceeds a confidence threshold $\tau$:
+\begin{equation}
+P(\text{Tool } i) = \frac{e^{z_i}}{\sum_j e^{z_j}}
+\end{equation}
+If the maximum probability is less than $\tau$, the agent defaults to general LLM reasoning.
+
+\subsection*{Why It Matters}
+Tool routing must be highly precise to avoid executing incorrect external APIs. Enforcing a confidence threshold on the Softmax outputs prevents agents from making arbitrary tool calls when query matching is weak.
+
+\subsection*{Solved Step-by-Step Example}
+Let tool logits be $z = [2.0, 0.5, 1.0]$ and confidence threshold $\tau = 0.65$:
+\begin{enumerate}
+    \item **Compute exponentials ($e^z$):**
+    \begin{itemize}
+        \item $e^{2.0} \approx 7.3891$
+        \item $e^{0.5} \approx 1.6487$
+        \item $e^{1.0} \approx 2.7183$
+        \item Sum $= 7.3891 + 1.6487 + 2.7183 = 11.7561$
+    \end{itemize}
+    \item **Compute probabilities:**
+    \begin{itemize}
+        \item $P(\text{Tool 1}) = 7.3891 / 11.7561 \approx 0.6285$
+        \item $P(\text{Tool 2}) = 1.6487 / 11.7561 \approx 0.1402$
+        \item $P(\text{Tool 3}) = 2.7183 / 11.7561 \approx 0.2312$
+    \end{itemize}
+    \item **Check routing decision:**
+    The highest probability is $0.6285$ (Tool 1). Since $0.6285 < \tau$ ($0.65$), confidence is too low, so the agent defaults to general LLM reasoning instead of calling Tool 1.
+\end{enumerate}
+
+\subsection*{Practice Worksheet}
+\begin{enumerate}
+    \item Given match logits $z = [1.5, 3.0, 0.5]$ and confidence threshold $\tau = 0.70$, compute the tool probabilities and determine which tool (if any) is executed. (Hint: $e^{1.5} \approx 4.482$, $e^{3.0} \approx 20.086$, and $e^{0.5} \approx 1.649$).
+    \item If we increase the Softmax Temperature to $T = 2.0$, how does it affect the routing probability of the top-predicted tool? Explain the impact on tool-calling behavior.
+\end{enumerate}
+
+\newpage
+
