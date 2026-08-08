@@ -56,6 +56,12 @@ After mastering this chapter, you can now understand:
 
 \section{Exercise 87: Reparameterization Trick Gradient Check}
 
+\subsection*{Concept}
+The reparameterization trick represents a random variable $z \sim \mathcal{N}(\mu, \sigma^2 I)$ as a deterministic function of parameters and independent noise: $z = \mu + \sigma \odot \epsilon$, where \mbox{$\epsilon \sim \mathcal{N}(0, I)$}.
+
+\subsection*{Why It Matters}
+By separating the stochastic node from the parameter nodes, we can compute well-defined gradients with respect to $\mu$ and $\sigma$ and train VAEs via backpropagation.
+
 \subsection*{Solved Step-by-Step Example}
 Consider a VAE encoder outputting $\mu = 1.2$ and $\sigma = 0.5$. We draw a noise sample $\epsilon = -0.4$.
 Let us compute the latent code $z$ and find the local derivatives:
@@ -80,6 +86,12 @@ Let us compute the latent code $z$ and find the local derivatives:
 \newpage
 
 \section{Exercise 88: DDPM Forward Noise Step}
+
+\subsection*{Concept}
+The forward process of a Denoising Diffusion Probabilistic Model (DDPM) adds Gaussian noise to a clean image $x_0$ at any step $t$ directly: $x_t = \sqrt{\bar{\alpha}_t} x_0 + \sqrt{1 - \bar{\alpha}_t} \epsilon$, where $\epsilon \sim \mathcal{N}(0, I)$.
+
+\subsection*{Why It Matters}
+This closed-form formulation allows us to sample noisy images at any arbitrary timestep $t$ during training in a single step, without sequentially running the previous $t-1$ noise additions.
 
 \subsection*{Solved Step-by-Step Example}
 Let a 1D pixel value be $x_0 = 0.8$. The noise schedule at step $t$ has $\bar{\alpha}_t = 0.64$. We sample a random noise value $\epsilon = -1.2$.

@@ -163,6 +163,12 @@ The capstone block trace corresponds exactly to the forward execution pass of a 
 
 \section{Exercise 85: Transformer Shape Flow Audit}
 
+\subsection*{Concept}
+Tensors flow through multi-dimensional shape transformations in a Transformer block. These shapes are determined by batch size $B$, sequence length $T$, embedding dimension $d$, number of heads $H$, head dimension $d_k = d/H$, and vocabulary size $V$.
+
+\subsection*{Why It Matters}
+Verifying shape compatibility is the primary step when coding and debugging Transformer architectures in deep learning frameworks like PyTorch.
+
 \subsection*{Solved Step-by-Step Example}
 Let us audit the tensor shapes as data flows through a Llama-like block with batch size $B=2$, sequence length $T=4$, embedding dimension $d=4096$, and vocabulary size $V=32000$.
 \begin{enumerate}
@@ -183,6 +189,12 @@ Let us audit the tensor shapes as data flows through a Llama-like block with bat
 \newpage
 
 \section{Exercise 86: Masked Multi-Head Attention Dimensions}
+
+\subsection*{Concept}
+Causal attention masking blocks information from future tokens by adding $-\infty$ to the attention scores for all positions $j > i$ before applying the Softmax operation.
+
+\subsection*{Why It Matters}
+Causal masking is what enables autoregressive next-token generation in decoder-only language models, ensuring that the model cannot see the answers it is trying to predict.
 
 \subsection*{Solved Step-by-Step Example}
 For a single sequence ($B=1$) with $T=3$ and $d_k=2$, let a single head's Query and Key matrices be:

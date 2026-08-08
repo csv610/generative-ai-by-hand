@@ -39,6 +39,12 @@ After mastering this comparative chapter, you can now:
 
 \section{Exercise 91: Probability Object Matching}
 
+\subsection*{Concept}
+Different generative families handle modeling domains differently: Autoregressive models factorize joint probability distributions sequentially; VAEs compress data into continuous low-dimensional latents; Diffusion models define forward/backward stochastic noise trajectories.
+
+\subsection*{Why It Matters}
+Classifying generative models based on their probabilistic formulations is the first step in system architecture selection.
+
 \subsection*{Solved Step-by-Step Example}
 Let us classify a new model paper. The paper proposes a network that takes a text prompt and generates a series of continuous MIDI music notes. The model is formulated as:
 \begin{equation*}
@@ -60,6 +66,12 @@ Let us evaluate which model family this architecture belongs to:
 \newpage
 
 \section{Exercise 92: Identifying Denoising Loss Backprop Paths}
+
+\subsection*{Concept}
+The training objective of a Diffusion model (like DDPM) is to minimize the mean-squared error between the true noise $\epsilon$ and the model's noise prediction $\epsilon_\theta(x_t, t)$.
+
+\subsection*{Why It Matters}
+Backpropagation flows through this denoising loss gradient to update the neural network weights, teaching the model how to remove noise.
 
 \subsection*{Solved Step-by-Step Example}
 Consider a toy diffusion model trying to predict the noise $\epsilon$ added to a pixel. The loss is:

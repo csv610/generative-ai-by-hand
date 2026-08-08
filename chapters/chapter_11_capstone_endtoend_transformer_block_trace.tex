@@ -249,6 +249,15 @@ We have completed the forward pass! The output representations of the tokens ``H
 
 \section{Exercise 84A: End-to-End Capstone Calculations}
 
+\subsection*{Concept}
+A Transformer block is an integrated system of mathematical layers, including normalizations (RMSNorm/LayerNorm), self-attention projections, causal masking, value aggregation, feed-forward projection, and residual skip connections.
+
+\subsection*{Why It Matters}
+To build an intuitive understanding of LLMs, we must combine these isolated operations into a single end-to-end trace, tracking shapes and vector elements as they propagate.
+
+\subsection*{Solved Step-by-Step Example}
+Refer to the complete, step-by-step forward pass trace computed throughout Section 2 of this chapter for a toy 2-token sequence.
+
 \subsection*{Practice Worksheet}
 \begin{enumerate}
     \item Compute the final output $Y$ if the activation function is changed to a linear identity function (no non-linearity).

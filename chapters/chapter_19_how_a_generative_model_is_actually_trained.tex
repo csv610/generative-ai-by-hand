@@ -50,6 +50,12 @@ After mastering this chapter, you can now understand:
 
 \section{Exercise 89: Adam Weight Decay Step}
 
+\subsection*{Concept}
+Weight decay adds an $L_2$ regularization penalty to the objective function, which modifies the gradient update step by adding a term proportional to the current weight size: $g_{\text{{total}}} = g + \lambda w$.
+
+\subsection*{Why It Matters}
+Weight decay keeps weights small, which reduces model capacity slightly, prevents overfitting, and improves generalization on unseen data.
+
 \subsection*{Solved Step-by-Step Example}
 Consider a weight $w = 2.0$ with computed gradient $g = -0.5$. Let the learning rate be $\eta = 0.1$, and the weight decay penalty parameter be $\lambda = 0.05$.
 Let us calculate the weight update using Stochastic Gradient Descent with Weight Decay:
@@ -77,6 +83,12 @@ Let us calculate the weight update using Stochastic Gradient Descent with Weight
 \newpage
 
 \section{Exercise 90: Learning Rate Cosine Decay Schedule}
+
+\subsection*{Concept}
+The cosine decay schedule systematically reduces the learning rate from a maximum value $\eta_{\text{{max}}}$ to a minimum value $\eta_{\text{{min}}}$ over training steps following a half-cosine curve.
+
+\subsection*{Why It Matters}
+A decaying learning rate allows the optimizer to make large steps early in training to explore parameters, and small, fine-grained adjustments late in training to converge to a local minimum.
 
 \subsection*{Solved Step-by-Step Example}
 During training, we often decay the learning rate over time to allow the model to settle. A common choice is the Cosine Decay schedule:
